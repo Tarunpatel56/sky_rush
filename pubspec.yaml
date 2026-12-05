@@ -2,7 +2,7 @@ name: sky_rush
 description: "Sky Rush - A polished, production-ready 2D arcade flying game built with Flutter & Flame."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.4

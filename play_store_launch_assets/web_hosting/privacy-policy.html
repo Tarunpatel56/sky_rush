@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Sky Rush | FLUTRO Technologies</title>
+  <meta name="description" content="Official Privacy Policy for Sky Rush (com.skyrush.sky_rush) published by FLUTRO Technologies.">
+  <style>
+    :root {
+      --sky-top: #1E9CFF;
+      --sky-light: #EAF6FF;
+      --ink: #1B2440;
+      --muted: #4A5878;
+      --card: #FFFFFF;
+      --border: #D7E7F7;
+      --accent: #FF8F1F;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.65;
+      color: var(--ink);
+      background: linear-gradient(180deg, #E3F3FF 0%, #F7FBFF 28%, #FFFFFF 100%);
+    }
+    header {
+      background: linear-gradient(135deg, #1E9CFF 0%, #37B6FF 60%, #4DD0E1 100%);
+      color: #FFFFFF;
+      padding: 40px 20px 34px;
+      text-align: center;
+      border-bottom: 4px solid var(--ink);
+    }
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      letter-spacing: 0.4px;
+      text-shadow: 0 2px 0 rgba(27, 36, 64, 0.35);
+    }
+    header p {
+      margin: 4px 0;
+      opacity: 0.96;
+      font-weight: 500;
+    }
+    main {
+      max-width: 860px;
+      margin: 28px auto 56px;
+      padding: 0 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 18px;
+      padding: 26px 28px;
+      box-shadow: 0 10px 28px rgba(27, 36, 64, 0.06);
+      margin-bottom: 20px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px 18px;
+      background: var(--sky-light);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      font-size: 0.95rem;
+    }
+    .meta-grid div strong { color: var(--ink); }
+    h2 {
+      margin: 22px 0 10px;
+      font-size: 1.25rem;
+      color: #0D67B5;
+      border-bottom: 2px solid #EBF4FC;
+      padding-bottom: 6px;
+    }
+    h3 {
+      margin: 16px 0 6px;
+      font-size: 1.05rem;
+      color: var(--ink);
+    }
+    p, li { color: var(--muted); }
+    ul { padding-left: 20px; }
+    code {
+      background: #F1F6FC;
+      color: #163A66;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.9em;
+    }
+    .placeholder {
+      background: #FFF3D6;
+      border: 1px dashed #E09112;
+      color: #7A4B00;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    a { color: #0B74DE; text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; }
+    footer {
+      text-align: center;
+      color: #6B7896;
+      font-size: 0.88rem;
+      margin-top: 24px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sky Rush — Privacy Policy</h1>
+    <p>FLUTRO Technologies &bull; Android Package: <strong>com.skyrush.sky_rush</strong></p>
+    <p>Effective Date: December 5, 2026</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="meta-grid">
+        <div><strong>App Name:</strong> Sky Rush</div>
+        <div><strong>Developer:</strong> FLUTRO Technologies</div>
+        <div><strong>Package ID:</strong> <code>com.skyrush.sky_rush</code></div>
+        <div><strong>Contact Email:</strong> <span class="placeholder">[DEVELOPER_SUPPORT_EMAIL]</span></div>
+      </div>
+
+      <p>
+        FLUTRO Technologies ("we", "our", or "us") provides <strong>Sky Rush</strong> as an ad-supported mobile
+        arcade game with optional Google Play in-app purchases. This Privacy Policy describes what information is
+        stored locally on your device, what information may be processed by Google third-party SDKs, and the controls
+        available to you.
+      </p>
+
+      <h2>1. Data Stored Locally on Your Device</h2>
+      <p>
+        Sky Rush does <strong>not</strong> require user accounts, logins, passwords, or social profiles, and FLUTRO
+        Technologies does <strong>not</strong> operate proprietary backend servers that upload your personal gameplay data.
+      </p>
+      <p>Game state is persisted locally on your Android device via <code>SharedPreferences</code>:</p>
+      <ul>
+        <li>Best score, total games played, cumulative score, and cumulative play duration</li>
+        <li>Virtual coin balance and transaction buckets (gameplay, rewarded ad, daily/mission bonus, and paid coins)</li>
+        <li>Unlocked and equipped bird skins (20 cosmetic skins), missions/achievements progress, and 7-day daily rewards</li>
+        <li>Sound effects, background music, and vibration preferences</li>
+        <li>Local entitlement flag for the <strong>Remove Ads</strong> upgrade</li>
+      </ul>
+      <p>Clearing app data or uninstalling Sky Rush removes locally stored progress from your device.</p>
+
+      <h2>2. Third-Party Services Used in Sky Rush</h2>
+      <p>Sky Rush relies exclusively on official Google services for advertising and billing:</p>
+
+      <h3>A. Google AdMob (<code>google_mobile_ads</code>)</h3>
+      <p>
+        Sky Rush displays Banner, Interstitial, and optional user-initiated Rewarded video ads (Banner and Interstitial
+        ads are disabled permanently if you purchase <strong>Remove Ads</strong>). Google AdMob may automatically collect
+        and process:
+      </p>
+      <ul>
+        <li>Android Advertising ID (<code>AD_ID</code>) and Android Privacy Sandbox / AdServices signals</li>
+        <li>Device identifiers, model, OS version, language, and app version</li>
+        <li>IP address (used for coarse/approximate region estimation and fraud prevention)</li>
+        <li>Ad impressions, interactions, reward completions, and SDK diagnostics</li>
+      </ul>
+      <p>
+        Learn more about Google's data practices:
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>
+        &bull;
+        <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google Uses Partner App Data</a>
+      </p>
+
+      <h3>B. Google Play Billing (<code>in_app_purchase</code>)</h3>
+      <p>
+        Optional in-app purchases (consumable virtual coin packs and non-consumable <strong>Remove Ads</strong>) are
+        processed directly through <strong>Google Play</strong>. FLUTRO Technologies never receives or stores your credit
+        card number, banking info, or billing address. Only non-sensitive purchase confirmation and product entitlements
+        are used to grant coins or remove ads.
+      </p>
+
+      <h2>3. Android App Permissions</h2>
+      <ul>
+        <li><code>INTERNET</code> &amp; <code>ACCESS_NETWORK_STATE</code>: Required to fetch ads and validate/restore Google Play purchases. Core gameplay works offline.</li>
+        <li><code>com.android.vending.BILLING</code>: Required for Google Play in-app purchases and purchase restoration.</li>
+        <li><code>com.google.android.gms.permission.AD_ID</code> &amp; AdServices permissions: Required by Google AdMob SDK for advertising attribution and rewarded ad fulfillment.</li>
+        <li><code>VIBRATE</code>: Used for optional gameplay haptic feedback (toggleable in Settings).</li>
+        <li><code>WAKE_LOCK</code> &amp; <code>FOREGROUND_SERVICE</code>: Included via Google Mobile Ads SDK manifest for safe ad media handling.</li>
+      </ul>
+      <p>Sky Rush does <strong>not</strong> access contacts, camera, microphone, precise GPS, SMS, or call logs.</p>
+
+      <h2>4. Data Sharing &amp; Retention</h2>
+      <p>
+        FLUTRO Technologies does not sell personal data or maintain user databases. Advertising and billing telemetry
+        collected automatically by Google AdMob and Google Play is governed by Google LLC's privacy policies and
+        retention rules. Support emails sent to us directly are retained only as long as needed to resolve your inquiry.
+      </p>
+
+      <h2>5. Children's Privacy</h2>
+      <p>
+        Sky Rush is intended for general audiences and does not knowingly collect personal information from children
+        under 13 (or the minimum digital consent age in your country). If you are a parent or guardian and believe
+        personal details were submitted via a support request, contact us so we can delete that correspondence.
+      </p>
+
+      <h2>6. Your Controls &amp; Privacy Rights</h2>
+      <ul>
+        <li><strong>Ad Personalization:</strong> Reset your Advertising ID or limit personalized ads in Android <em>Settings &gt; Google &gt; Ads</em>, or unlock <strong>Remove Ads</strong> in-game.</li>
+        <li><strong>Restore Purchases:</strong> Restore your <strong>Remove Ads</strong> entitlement anytime from the Coin Shop using your Google Play account.</li>
+        <li><strong>Regional Privacy Inquiries:</strong> Residents under GDPR, UK GDPR, CCPA/CPRA, or similar laws may contact <span class="placeholder">[DEVELOPER_SUPPORT_EMAIL]</span> with questions or support-data deletion requests.</li>
+      </ul>
+
+      <h2>7. Policy Updates &amp; Contact</h2>
+      <p>
+        We may update this Privacy Policy when game features or legal requirements change. Any update will be posted
+        at <span class="placeholder">[PRIVACY_POLICY_URL]</span> with a revised Effective Date.
+      </p>
+      <p>
+        <strong>FLUTRO Technologies</strong><br>
+        Email: <span class="placeholder">[DEVELOPER_SUPPORT_EMAIL]</span><br>
+        App Package: <code>com.skyrush.sky_rush</code>
+      </p>
+    </section>
+
+    <footer>
+      &copy; 2026 FLUTRO Technologies. All rights reserved.
+    </footer>
+  </main>
+</body>
+</html>

@@ -3,7 +3,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Sky Rush';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.0.1';
   static const String appTagline = 'Soar Beyond the Clouds!';
   static const String packageId = 'com.skyrush.sky_rush';
 
