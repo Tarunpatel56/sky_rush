@@ -132,25 +132,35 @@ class _GameplayScreenState extends State<GameplayScreen>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      _appBackgrounded = true;
-      if (_gameController.playState.value == GamePlayState.playing) {
-        _game.pauseGameplay();
-      } else {
-        unawaited(_gameController.flushProgress());
+      if (!_appBackgrounded) {
+        _appBackgrounded = true;
+        _adManager?.cancelPendingPreloads();
+        if (_gameController.playState.value == GamePlayState.playing) {
+          _game.pauseGameplay();
+        }
+        _syncFlameEngineState();
+        // Idempotent guard if GameplayScreen is hosted standalone without SkyRushApp.
+        unawaited(_settingsController.audioManager.onAppBackgrounded());
       }
-      _syncFlameEngineState();
-      unawaited(
-        _settingsController.audioManager.pauseMusic(fromLifecycle: true),
-      );
+      if (state == AppLifecycleState.detached) {
+        _game.pauseEngine();
+        if (widget.gameOverride == null) {
+          _game.onDispose();
+        }
+      }
     } else if (state == AppLifecycleState.resumed) {
+      if (!_appBackgrounded) return;
       _appBackgrounded = false;
       _syncFlameEngineState();
       final showingAd = _adManager?.isShowingFullScreenAd.value ?? false;
-      if (!showingAd &&
+      final allowBgmResume = !showingAd &&
           _settingsController.musicEnabled.value &&
-          _gameController.playState.value != GamePlayState.paused) {
-        unawaited(_settingsController.audioManager.resumeMusic());
-      }
+          _gameController.playState.value != GamePlayState.paused;
+      unawaited(
+        _settingsController.audioManager.onAppResumed(
+          allowBgmResume: allowBgmResume,
+        ),
+      );
     }
   }
 

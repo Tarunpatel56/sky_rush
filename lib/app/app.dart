@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:sky_rush/app/bindings.dart';
 import 'package:sky_rush/app/routes.dart';
+import 'package:sky_rush/controllers/game_controller.dart';
+import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/theme/app_theme.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
@@ -49,15 +53,23 @@ class SkyRushApp extends StatefulWidget {
 }
 
 class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
+  bool _isInBackground = false;
+  bool _resourcesDisposed = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final initialState = WidgetsBinding.instance.lifecycleState;
+    if (initialState != null && initialState != AppLifecycleState.resumed) {
+      _isInBackground = true;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _disposeAppResources();
     super.dispose();
   }
 
@@ -67,20 +79,92 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
     PaintingBinding.instance.imageCache.clear();
   }
 
+  AudioManager? _resolveAudioManager() {
+    if (widget.audioManager != null) return widget.audioManager;
+    if (Get.isRegistered<AudioManager>()) return Get.find<AudioManager>();
+    return null;
+  }
+
+  void _enterBackground() {
+    if (_isInBackground) return;
+    if (mounted) {
+      setState(() => _isInBackground = true);
+    } else {
+      _isInBackground = true;
+    }
+
+    if (Get.isRegistered<AdManager>()) {
+      Get.find<AdManager>().cancelPendingPreloads();
+    }
+    final audio = _resolveAudioManager();
+    if (audio != null) {
+      unawaited(audio.onAppBackgrounded());
+    }
+    if (Get.isRegistered<GameController>()) {
+      unawaited(Get.find<GameController>().flushProgress());
+    } else if (Get.isRegistered<AnalyticsManager>()) {
+      unawaited(Get.find<AnalyticsManager>().flush());
+    }
+  }
+
+  void _returnForeground() {
+    if (_resourcesDisposed || !_isInBackground) return;
+    if (mounted) {
+      setState(() => _isInBackground = false);
+    } else {
+      _isInBackground = false;
+    }
+
+    final showingAd = Get.isRegistered<AdManager>() &&
+        Get.find<AdManager>().isShowingFullScreenAd.value;
+    final gameplayOpen = Get.isRegistered<GameController>() &&
+        Get.find<GameController>().isGameplayScreenOpen.value;
+    final gamePaused = gameplayOpen &&
+        Get.find<GameController>().playState.value == GamePlayState.paused;
+    final audio = _resolveAudioManager();
+    final musicEnabled = Get.isRegistered<SettingsController>()
+        ? Get.find<SettingsController>().musicEnabled.value
+        : (audio?.isMusicEnabled ?? false);
+
+    final allowBgmResume = !showingAd && !gamePaused && musicEnabled;
+    if (audio != null) {
+      unawaited(audio.onAppResumed(allowBgmResume: allowBgmResume));
+    }
+  }
+
+  void _disposeAppResources() {
+    if (_resourcesDisposed) return;
+    _resourcesDisposed = true;
+    if (Get.isRegistered<AdManager>()) {
+      Get.find<AdManager>().cancelPendingPreloads();
+      Get.find<AdManager>().onClose();
+    }
+    final audio = _resolveAudioManager();
+    if (audio != null) {
+      unawaited(audio.dispose());
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.detached) {
-      if (Get.isRegistered<AnalyticsManager>()) {
-        Get.find<AnalyticsManager>().flush();
-      }
+    switch (state) {
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        _enterBackground();
+      case AppLifecycleState.detached:
+        _enterBackground();
+        _disposeAppResources();
+      case AppLifecycleState.resumed:
+        _returnForeground();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return GetMaterialApp(
+    return TickerMode(
+      enabled: !_isInBackground,
+      child: GetMaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.themeData,
@@ -141,6 +225,7 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
           transition: Transition.fadeIn,
         ),
       ],
+      ),
     );
   }
 }

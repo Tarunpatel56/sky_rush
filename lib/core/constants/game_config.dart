@@ -59,9 +59,9 @@ class GameConfig {
   static const double coinRadius = 17.0;
   static const double coinPickupRadius = 22.0;
   static const int coinValue = 1;
-  static const double coinPatternSpacing = 230.0;
-  static const double coinSpawnChanceBetweenObstacles = 0.92;
-  static const double coinGapRewardChance = 0.72;
+  static const double coinPatternSpacing = 310.0;
+  static const double coinSpawnChanceBetweenObstacles = 0.84;
+  static const double coinGapRewardChance = 0.55;
   static const double bonusGapCoinChance = 0.25;
   static const int bonusGapCoinValue = 5;
   static const int streakBonusInterval = 10;

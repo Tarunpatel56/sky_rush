@@ -160,6 +160,11 @@ class AudioManager {
   bool _musicEnabled = true;
   bool _bgmStarted = false;
   bool _bgmPausedByLifecycle = false;
+  bool _bgmPausedExplicitly = false;
+  bool _appBackgrounded = false;
+  bool _bgmPausedByAppBackground = false;
+  bool _resumeMusicPendingForeground = false;
+  bool _bgmDeferredStartInBackground = false;
 
   DateTime _lastFlapAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastCoinAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -167,9 +172,18 @@ class AudioManager {
   Timer? _bgmRecoveryTimer;
 
   bool get isInitialized => _initialized;
+  bool get isDisposed => _disposed;
   bool get isSoundEnabled => _soundEnabled;
   bool get isMusicEnabled => _musicEnabled;
-  bool get isBgmActive => _bgmStarted && _musicEnabled && !_bgmPausedByLifecycle;
+  bool get isAppBackgrounded => _appBackgrounded;
+  bool get isBgmActive =>
+      _bgmStarted &&
+      _musicEnabled &&
+      !_bgmPausedByLifecycle &&
+      !_bgmPausedExplicitly &&
+      !_bgmPausedByAppBackground &&
+      !_appBackgrounded &&
+      !_disposed;
 
   static final AudioContext _bgmAudioContext = AudioContext(
     android: const AudioContextAndroid(
@@ -305,7 +319,12 @@ class AudioManager {
   }
 
   void _handleBgmCompletedUnexpectedly() {
-    if (_disposed || !_musicEnabled || _bgmPausedByLifecycle || !_bgmStarted) {
+    if (_disposed ||
+        !_musicEnabled ||
+        _bgmPausedByLifecycle ||
+        _bgmPausedByAppBackground ||
+        _appBackgrounded ||
+        !_bgmStarted) {
       return;
     }
     unawaited(_safeCall(() => _bgmPlayer?.playAsset(AssetPaths.audioBgm)));
@@ -321,9 +340,11 @@ class AudioManager {
         'play',
         <String, Object>{'asset': assetPath, 'volume': volume},
       );
-      if (played == true || _disposed || !_soundEnabled) return;
+      if (played == true || _disposed || !_soundEnabled || _appBackgrounded) {
+        return;
+      }
     } catch (_) {
-      if (_disposed || !_soundEnabled) return;
+      if (_disposed || !_soundEnabled || _appBackgrounded) return;
     }
 
     // Fallback via zero-poller SoundPool handle if native preload has not settled yet.
@@ -369,8 +390,17 @@ class AudioManager {
 
     if (musicChanged) {
       if (musicEnabled) {
-        unawaited(startMusic());
+        _bgmPausedExplicitly = false;
+        if (!_appBackgrounded) {
+          unawaited(startMusic());
+        } else {
+          _resumeMusicPendingForeground = true;
+        }
       } else {
+        _bgmPausedExplicitly = false;
+        _bgmPausedByAppBackground = false;
+        _resumeMusicPendingForeground = false;
+        _bgmDeferredStartInBackground = false;
         unawaited(stopMusic());
       }
     }
@@ -378,15 +408,33 @@ class AudioManager {
 
   Future<void> startMusic() async {
     if (!_initialized || _disposed || !_musicEnabled) return;
+    if (_appBackgrounded) {
+      // Defer starting/resuming until app returns to foreground (unmuted).
+      if (!_bgmStarted) {
+        _bgmDeferredStartInBackground = true;
+      } else if (!_bgmPausedByLifecycle && !_bgmPausedExplicitly) {
+        _bgmPausedByAppBackground = true;
+      }
+      return;
+    }
     if (_bgmStarted) {
-      if (_bgmPausedByLifecycle) {
+      if (_bgmPausedByLifecycle ||
+          _bgmPausedByAppBackground ||
+          _bgmPausedExplicitly) {
         _bgmPausedByLifecycle = false;
+        _bgmPausedByAppBackground = false;
+        _bgmPausedExplicitly = false;
+        _resumeMusicPendingForeground = false;
         await _safeCall(() => _bgmPlayer?.resume());
       }
       return;
     }
     _bgmStarted = true;
     _bgmPausedByLifecycle = false;
+    _bgmPausedByAppBackground = false;
+    _bgmPausedExplicitly = false;
+    _resumeMusicPendingForeground = false;
+    _bgmDeferredStartInBackground = false;
     await _safeCall(() => _bgmPlayer?.playAsset(AssetPaths.audioBgm));
   }
 
@@ -396,6 +444,10 @@ class AudioManager {
     if (!_initialized || _disposed || !_bgmStarted) return;
     if (fromLifecycle) {
       _bgmPausedByLifecycle = true;
+    } else {
+      _bgmPausedExplicitly = true;
+      _bgmPausedByAppBackground = false;
+      _resumeMusicPendingForeground = false;
     }
     await _safeCall(() => _bgmPlayer?.pause());
   }
@@ -403,6 +455,17 @@ class AudioManager {
   Future<void> resumeMusic() async {
     if (!_initialized || _disposed || !_musicEnabled) return;
     _bgmPausedByLifecycle = false;
+    _bgmPausedExplicitly = false;
+    if (_appBackgrounded) {
+      if (_bgmStarted) {
+        _resumeMusicPendingForeground = true;
+      } else {
+        _bgmDeferredStartInBackground = true;
+      }
+      return;
+    }
+    _bgmPausedByAppBackground = false;
+    _resumeMusicPendingForeground = false;
     if (_bgmStarted) {
       await _safeCall(() => _bgmPlayer?.resume());
       if (_bgmPlayer is PreloadableAudioPlayerHandle) {
@@ -410,7 +473,13 @@ class AudioManager {
         _bgmRecoveryTimer?.cancel();
         _bgmRecoveryTimer = Timer(const Duration(milliseconds: 350), () {
           _bgmRecoveryTimer = null;
-          if (_disposed || !_musicEnabled || _bgmPausedByLifecycle || !_bgmStarted) {
+          if (_disposed ||
+              !_musicEnabled ||
+              _bgmPausedByLifecycle ||
+              _bgmPausedExplicitly ||
+              _bgmPausedByAppBackground ||
+              _appBackgrounded ||
+              !_bgmStarted) {
             return;
           }
           unawaited(_safeCall(() => _bgmPlayer?.resume()));
@@ -427,7 +496,56 @@ class AudioManager {
     if (!_initialized || _disposed) return;
     _bgmStarted = false;
     _bgmPausedByLifecycle = false;
+    _bgmPausedExplicitly = false;
+    _bgmPausedByAppBackground = false;
+    _resumeMusicPendingForeground = false;
+    _bgmDeferredStartInBackground = false;
     await _safeCall(() => _bgmPlayer?.stop());
+  }
+
+  /// Idempotently halts all BGM, timers, and active SFX when app backgrounds.
+  Future<void> onAppBackgrounded() async {
+    if (_disposed || _appBackgrounded) return;
+    _appBackgrounded = true;
+    _bgmRecoveryTimer?.cancel();
+    _bgmRecoveryTimer = null;
+
+    if (_initialized) {
+      if (_bgmStarted &&
+          _musicEnabled &&
+          !_bgmPausedByLifecycle &&
+          !_bgmPausedExplicitly) {
+        _bgmPausedByAppBackground = true;
+      }
+      if (_bgmStarted) {
+        await _safeCall(() => _bgmPlayer?.pause());
+      }
+      await _stopAllSfx();
+    }
+  }
+
+  /// Idempotently restores audio on foreground only when allowed and unmuted.
+  Future<void> onAppResumed({required bool allowBgmResume}) async {
+    if (_disposed || !_appBackgrounded) return;
+    _appBackgrounded = false;
+
+    final shouldRestore = _bgmPausedByAppBackground ||
+        _resumeMusicPendingForeground ||
+        _bgmDeferredStartInBackground;
+    _bgmPausedByAppBackground = false;
+    _resumeMusicPendingForeground = false;
+    _bgmDeferredStartInBackground = false;
+
+    if (!shouldRestore || !allowBgmResume || !_initialized || !_musicEnabled) {
+      return;
+    }
+    if (_bgmPausedByLifecycle || _bgmPausedExplicitly) return;
+
+    if (_bgmStarted) {
+      await _safeCall(() => _bgmPlayer?.resume());
+    } else {
+      await startMusic();
+    }
   }
 
   Future<void> playFlap() async {
@@ -547,7 +665,8 @@ class AudioManager {
     await _replaySingle(_revivePlayer, AssetPaths.audioRevive);
   }
 
-  bool _canPlaySfx() => _initialized && !_disposed && _soundEnabled;
+  bool _canPlaySfx() =>
+      _initialized && !_disposed && _soundEnabled && !_appBackgrounded;
 
   Future<void> _replaySingle(
     AudioPlayerHandle? player,
@@ -569,7 +688,6 @@ class AudioManager {
       try {
         await _nativeSfxChannel.invokeMethod<bool>('stopAll');
       } catch (_) {}
-      return;
     }
     for (final p in _flapPool) {
       await _safeCall(() => p.stop());
@@ -598,9 +716,15 @@ class AudioManager {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _appBackgrounded = true;
     _bgmRecoveryTimer?.cancel();
     _bgmRecoveryTimer = null;
     _bgmStarted = false;
+    _bgmPausedByLifecycle = false;
+    _bgmPausedByAppBackground = false;
+    _resumeMusicPendingForeground = false;
+    await _stopAllSfx();
+    await _safeCall(() => _bgmPlayer?.stop());
     await _safeCall(() => _bgmPlayer?.dispose());
     for (final p in _flapPool) {
       await _safeCall(() => p.dispose());

@@ -15,7 +15,20 @@ class MainActivity : FlutterActivity() {
     private var sfxPool: SoundPool? = null
     private val sfxSoundIds = ConcurrentHashMap<String, Int>()
     private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
+    private val activeStreamIds = ConcurrentHashMap.newKeySet<Int>()
     private val sfxLoaderExecutor = Executors.newSingleThreadExecutor()
+
+    private fun stopAllActiveStreams() {
+        val pool = sfxPool ?: return
+        val snapshot = activeStreamIds.toList()
+        activeStreamIds.clear()
+        for (streamId in snapshot) {
+            try {
+                pool.stop(streamId)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private fun ensureSfxPool(): SoundPool {
         sfxPool?.let { return it }
@@ -114,6 +127,12 @@ class MainActivity : FlutterActivity() {
                     val sid = if (relPath != null) sfxSoundIds[relPath] else null
                     if (pool != null && sid != null && loadedSoundIds.contains(sid)) {
                         val streamId = pool.play(sid, volume, volume, 1, 0, 1.0f)
+                        if (streamId != 0) {
+                            if (activeStreamIds.size > 48) {
+                                activeStreamIds.clear()
+                            }
+                            activeStreamIds.add(streamId)
+                        }
                         result.success(streamId != 0)
                     } else {
                         result.success(false)
@@ -121,7 +140,8 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "stopAll" -> {
-                    // Never invoke SoundPool.autoPause() so future streams never remain paused.
+                    // Stop currently playing SFX streams cleanly without autoPause().
+                    stopAllActiveStreams()
                     result.success(true)
                 }
 
@@ -130,7 +150,18 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onPause() {
+        stopAllActiveStreams()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        stopAllActiveStreams()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        stopAllActiveStreams()
         sfxLoaderExecutor.shutdownNow()
         loadedSoundIds.clear()
         sfxSoundIds.clear()
