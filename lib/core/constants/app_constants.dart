@@ -3,7 +3,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Sky Rush';
-  static const String appVersion = '1.0.1';
+  static const String appVersion = '1.0.2';
   static const String appTagline = 'Soar Beyond the Clouds!';
   static const String packageId = 'com.skyrush.sky_rush';
 
@@ -25,10 +25,19 @@ class AppConstants {
   static const String keyTotalScoreAccumulated = 'sky_rush_total_score_v1';
   static const String keyTotalPlaySeconds = 'sky_rush_play_seconds_v1';
 
-  // Google Play Games Services & Global Leaderboard keys
+  // Google Play Games Services v2 configuration & Global Leaderboard keys
+  static const String playGamesProjectId = '473559285315';
+  static const String playGamesLeaderboardName = 'SkyRush Global';
+  static const String playGamesGlobalLeaderboardId = 'Cgklw_zUkuQNEAIQAQ';
   static const String keyPlayerDisplayName = 'sky_rush_player_display_name_v1';
   static const String keyNameSetupCompleted = 'sky_rush_name_setup_done_v1';
   static const String keyGpgsPlayerId = 'sky_rush_gpgs_player_id_v1';
+  static const String keyGpgsDisplayName = 'sky_rush_gpgs_display_name_v1';
+  static const String keyGpgsManualSignOut = 'sky_rush_gpgs_manual_signout_v1';
+
+  // Environment & visual preferences
+  static const String keyDynamicDayNightEnabled = 'sky_rush_dynamic_day_night_v1';
+  static const String keyWeatherEffectsEnabled = 'sky_rush_weather_effects_v1';
   static const String keyPendingLeaderboardScore =
       'sky_rush_pending_lb_score_v1';
   static const String keySubmittedBestLeaderboardScore =

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,16 +9,20 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sky_rush/app/app.dart';
 import 'package:sky_rush/controllers/game_controller.dart';
-import 'package:sky_rush/controllers/leaderboard_controller.dart';
+import 'package:sky_rush/controllers/settings_controller.dart';
+import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/data/models/leaderboard_models.dart';
 import 'package:sky_rush/game/managers/ad_manager.dart';
 import 'package:sky_rush/game/managers/audio_manager.dart';
 import 'package:sky_rush/game/managers/iap_manager.dart';
+import 'package:sky_rush/screens/gameplay/gameplay_screen.dart';
 import 'package:sky_rush/screens/home/home_screen.dart';
 import 'package:sky_rush/screens/leaderboard/leaderboard_screen.dart';
-import 'package:sky_rush/screens/leaderboard/player_name_setup_dialog.dart';
+import 'package:sky_rush/screens/settings/settings_screen.dart';
 import 'package:sky_rush/services/leaderboard_service.dart';
+import 'package:sky_rush/services/play_games_auth_service.dart';
+import 'package:sky_rush/widgets/animated_bird_widget.dart';
 
 class _SilentAudio implements AudioPlayerHandle {
   @override
@@ -77,12 +82,11 @@ class _NoopIapBackend extends IapBackend {
   void dispose() => _ctrl.close();
 }
 
-// Valid 1x1 transparent PNG bytes so Image.memory decodes cleanly in widget tests
 final Uint8List _sampleAvatarPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
 );
 
-class _FakePlayGamesBackend implements PlayGamesBackend {
+class _FakeAuthBackend implements PlayGamesAuthBackend {
   bool configured = true;
   bool authenticated = true;
   bool hasNetwork = true;
@@ -92,14 +96,7 @@ class _FakePlayGamesBackend implements PlayGamesBackend {
   String currentPlayerId = 'gpgs_player_1';
   String currentDisplayName = 'SkyAce';
   Uint8List? currentAvatar = _sampleAvatarPng;
-
-  LeaderboardLoadStatus forcedStatus = LeaderboardLoadStatus.loaded;
-  List<LeaderboardEntry> rawEntries = const [];
-  LeaderboardEntry? rawMyEntry;
-
-  final List<int> submittedScores = [];
-  int loadCalls = 0;
-  LeaderboardTimeSpan? lastRequestedSpan;
+  int signInCalls = 0;
 
   @override
   Future<PlayGamesAuthResult> checkAuthStatus() async {
@@ -117,11 +114,13 @@ class _FakePlayGamesBackend implements PlayGamesBackend {
 
   @override
   Future<PlayGamesAuthResult> signIn() async {
-    if (!configured) {
+    signInCalls++;
+    if (!hasNetwork) {
       return const PlayGamesAuthResult(
-        configured: false,
+        configured: true,
         isAuthenticated: false,
-        errorCode: 'not_configured',
+        hasNetwork: false,
+        errorMessage: 'Offline. Check your internet connection to sign in.',
       );
     }
     if (cancelledSignIn) {
@@ -142,86 +141,95 @@ class _FakePlayGamesBackend implements PlayGamesBackend {
     authenticated = true;
     return checkAuthStatus();
   }
+}
+
+class _FakeLeaderboardBackend implements PlayGamesLeaderboardBackend {
+  _FakeLeaderboardBackend(this._auth);
+
+  final _FakeAuthBackend _auth;
+
+  final List<(String leaderboardId, int score)> submittedScores = [];
+  final List<String> openedLeaderboardIds = [];
+  int showCalls = 0;
+  LeaderboardLoadStatus forcedStatus = LeaderboardLoadStatus.loaded;
+  List<LeaderboardEntry> rawEntries = const [];
+  LeaderboardEntry? myEntryOverride;
 
   @override
   Future<ScoreSubmissionResult> submitScore({
+    required String leaderboardId,
     required int score,
-    LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
   }) async {
-    if (!configured) {
+    if (!_auth.configured) {
       return const ScoreSubmissionResult(submitted: false, configured: false);
     }
-    if (!hasNetwork) {
+    if (!_auth.hasNetwork) {
       return const ScoreSubmissionResult(submitted: false, offline: true);
     }
-    if (!authenticated) {
+    if (!_auth.authenticated) {
       return const ScoreSubmissionResult(
         submitted: false,
         unauthenticated: true,
       );
     }
-    submittedScores.add(score);
+    submittedScores.add((leaderboardId, score));
     return ScoreSubmissionResult(
       submitted: true,
       rawScore: score,
-      formattedScore: MethodChannelPlayGamesBackend.formatScore(score),
-      isNewBest: true,
+      formattedScore: GamesServicesLeaderboardBackend.formatScore(score),
     );
   }
 
   @override
+  Future<LeaderboardOpenResult> showLeaderboard({
+    required String leaderboardId,
+    LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
+  }) async {
+    if (!_auth.hasNetwork) {
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.offline,
+        errorMessage: 'Connect to the internet to open the Global Leaderboard.',
+      );
+    }
+    if (!_auth.authenticated) {
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.unauthenticated,
+        errorMessage: 'Please sign in with Google Play Games first.',
+      );
+    }
+    showCalls++;
+    openedLeaderboardIds.add(leaderboardId);
+    return const LeaderboardOpenResult(outcome: LeaderboardOpenOutcome.opened);
+  }
+
+  @override
   Future<LeaderboardFetchResult> loadLeaderboard({
+    required String leaderboardId,
     required LeaderboardTimeSpan timeSpan,
     int limit = 100,
     bool forceReload = false,
   }) async {
-    loadCalls++;
-    lastRequestedSpan = timeSpan;
-
-    if (!configured) {
-      return const LeaderboardFetchResult(
-        status: LeaderboardLoadStatus.notConfigured,
-        configured: false,
-      );
-    }
-    if (!hasNetwork) {
+    if (!_auth.hasNetwork) {
       return const LeaderboardFetchResult(
         status: LeaderboardLoadStatus.offline,
         configured: true,
         hasNetwork: false,
       );
     }
-    if (!authenticated) {
+    if (!_auth.authenticated) {
       return const LeaderboardFetchResult(
         status: LeaderboardLoadStatus.unauthenticated,
         configured: true,
         isAuthenticated: false,
       );
     }
-    if (forcedStatus == LeaderboardLoadStatus.error) {
-      return const LeaderboardFetchResult(
-        status: LeaderboardLoadStatus.error,
-        configured: true,
-        isAuthenticated: true,
-        errorMessage: 'Play Games network error',
-      );
-    }
-
     return LeaderboardFetchResult(
       status: forcedStatus,
       configured: true,
       isAuthenticated: true,
       hasNetwork: true,
-      currentPlayer: LeaderboardPlayerProfile(
-        playerId: currentPlayerId,
-        displayName: currentDisplayName,
-        avatarBytes: currentAvatar,
-        isAuthenticated: true,
-        isConfigured: true,
-        hasPlatformChannel: true,
-      ),
       entries: rawEntries,
-      myEntry: rawMyEntry,
+      myEntry: myEntryOverride,
     );
   }
 }
@@ -247,177 +255,276 @@ void main() {
     Get.reset();
   });
 
-  group('LeaderboardService score ranking, deduplication & offline queue', () {
+  group('PlayGamesAuthService & LeaderboardService separation and rules', () {
+    test('uses exact configured Play Games IDs cleanly', () {
+      expect(AppConstants.playGamesProjectId, equals('473559285315'));
+      expect(
+        AppConstants.playGamesGlobalLeaderboardId,
+        equals('Cgklw_zUkuQNEAIQAQ'),
+      );
+    });
+
     test(
-      'sorts strictly by highest score descending, respects equal-score ties, deduplicates, and never elevates current user',
-      () {
-        final raw = [
-          // Intentional wrong order + duplicate + current player with lower score
-          LeaderboardEntry(
-            playerId: 'me_1',
-            displayName: 'CurrentPlayer',
-            rank: 1, // Deliberately corrupted rank to verify enforcement
-            displayRank: '1',
-            score: 1200,
-            formattedScore: '1,200',
-          ),
-          const LeaderboardEntry(
-            playerId: 'p2',
-            displayName: 'Player B',
-            rank: 3,
-            displayRank: '3',
-            score: 22400,
-            formattedScore: '22,400',
-          ),
-          const LeaderboardEntry(
-            playerId: 'p1',
-            displayName: 'Player A',
-            rank: 2,
-            displayRank: '2',
-            score: 25600,
-            formattedScore: '25,600',
-          ),
-          const LeaderboardEntry(
-            playerId: 'p2', // Duplicate entry with lower stale score
-            displayName: 'Player B',
-            rank: 5,
-            displayRank: '5',
-            score: 18000,
-            formattedScore: '18,000',
-          ),
-          const LeaderboardEntry(
-            playerId: 'p3_a',
-            displayName: 'Tie First',
-            rank: 3,
-            displayRank: '3',
-            score: 19800,
-            formattedScore: '19,800',
-          ),
-          const LeaderboardEntry(
-            playerId: 'p3_b',
-            displayName: 'Tie Second',
-            rank: 3,
-            displayRank: '3',
-            score: 19800,
-            formattedScore: '19,800',
-          ),
-        ];
+      'GamesServicesAuthBackend distinguishes installed auth failure, visibility-restricted unknown status, missing app, and GMS unavailable cleanly',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        try {
+          messenger.setMockMessageHandler('games_services', (message) async {
+            final call = const StandardMethodCodec().decodeMethodCall(message);
+            if (call.method == 'signIn') {
+              return const StandardMethodCodec().encodeErrorEnvelope(
+                code: 'failed_to_authenticate',
+                message: '',
+              );
+            }
+            return const StandardMethodCodec().encodeSuccessEnvelope(null);
+          });
 
-        final ranked = LeaderboardService.normalizeAndRankEntries(
-          raw,
-          currentPlayerId: 'me_1',
-        );
+          // 1. Play Games app IS installed + failed_to_authenticate -> auth failure (never missing app!)
+          messenger.setMockMessageHandler('com.skyrush.sky_rush/app_config', (
+            message,
+          ) async {
+            final call = const StandardMethodCodec().decodeMethodCall(message);
+            if (call.method == 'getPlayGamesDiagnostics') {
+              return const StandardMethodCodec().encodeSuccessEnvelope(
+                <String, dynamic>{
+                  'packageName': 'com.skyrush.sky_rush',
+                  'manifestAppId': '473559285315',
+                  'signingSha1': '40:75:55:CE:E8:05:01:A9',
+                  'gmsAvailabilityCode': 0,
+                  'gmsAvailabilityLabel': 'SUCCESS',
+                  'playGamesAppStatus': 'installed',
+                  'playGamesAppInstalled': true,
+                  'nativeIsAuthenticated': false,
+                  'nativeStatus': 'NOT_AUTHENTICATED',
+                },
+              );
+            }
+            return const StandardMethodCodec().encodeSuccessEnvelope(null);
+          });
 
-        // No duplicates: 5 unique players
-        expect(ranked.length, equals(5));
-        expect(ranked[0].playerId, equals('p1'));
-        expect(ranked[0].rank, equals(1));
-        expect(ranked[0].score, equals(25600));
+          const backend = GamesServicesAuthBackend();
+          final installedErr = await backend.signIn();
+          expect(installedErr.isAuthenticated, isFalse);
+          expect(installedErr.cancelled, isFalse);
+          expect(installedErr.errorCode, equals('failed_to_authenticate'));
+          expect(installedErr.errorMessage, contains('authentication failed'));
+          expect(installedErr.errorMessage, contains('40:75:55:CE:E8:05:01:A9'));
+          expect(
+            installedErr.errorMessage,
+            isNot(contains('not installed on this device')),
+          );
 
-        expect(ranked[1].playerId, equals('p2'));
-        expect(ranked[1].rank, equals(2));
-        expect(ranked[1].score, equals(22400));
+          // 2. Visibility restricted / unknown -> never claims app is missing!
+          messenger.setMockMessageHandler('com.skyrush.sky_rush/app_config', (
+            message,
+          ) async {
+            return const StandardMethodCodec().encodeSuccessEnvelope(
+              <String, dynamic>{
+                'packageName': 'com.skyrush.sky_rush',
+                'manifestAppId': '473559285315',
+                'signingSha1': '40:75:55:CE:E8:05:01:A9',
+                'gmsAvailabilityCode': 0,
+                'gmsAvailabilityLabel': 'SUCCESS',
+                'playGamesAppStatus': 'visibility_restricted',
+                'playGamesAppInstalled': null,
+                'nativeIsAuthenticated': false,
+                'nativeStatus': 'NOT_AUTHENTICATED',
+              },
+            );
+          });
+          final restrictedRes = await backend.signIn();
+          expect(restrictedRes.cancelled, isFalse);
+          expect(restrictedRes.errorMessage, contains('visibility_restricted'));
+          expect(
+            restrictedRes.errorMessage,
+            isNot(contains('not installed on this device')),
+          );
 
-        // Equal-score tie gets tied rank #3 cleanly
-        expect(ranked[2].score, equals(19800));
-        expect(ranked[3].score, equals(19800));
-        expect(ranked[2].rank, equals(3));
-        expect(ranked[3].rank, equals(3));
+          // 3. Genuinely missing when PackageManager visibility verified absent
+          messenger.setMockMessageHandler('com.skyrush.sky_rush/app_config', (
+            message,
+          ) async {
+            return const StandardMethodCodec().encodeSuccessEnvelope(
+              <String, dynamic>{
+                'packageName': 'com.skyrush.sky_rush',
+                'manifestAppId': '473559285315',
+                'signingSha1': '4A:C8:80:DB',
+                'gmsAvailabilityCode': 0,
+                'gmsAvailabilityLabel': 'SUCCESS',
+                'playGamesAppStatus': 'missing',
+                'playGamesAppInstalled': false,
+                'nativeIsAuthenticated': false,
+                'nativeStatus': 'NOT_AUTHENTICATED',
+              },
+            );
+          });
+          final noPgaRes = await backend.signIn();
+          expect(noPgaRes.cancelled, isFalse);
+          expect(
+            noPgaRes.errorMessage,
+            contains('Google Play Games app is not installed'),
+          );
 
-        // Current player with 1,200 is strictly last (never prioritized above higher scores)
-        expect(ranked[4].playerId, equals('me_1'));
-        expect(ranked[4].isCurrentPlayer, isTrue);
-        expect(ranked[4].rank, equals(5));
-
-        // Now current player legitimately beats #1 with 30,000 -> rises to Rank #1
-        final updated = LeaderboardService.normalizeAndRankEntries(
-          [
-            ...raw,
-            const LeaderboardEntry(
-              playerId: 'me_1',
-              displayName: 'CurrentPlayer',
-              rank: 1,
-              displayRank: '1',
-              score: 30000,
-              formattedScore: '30,000',
-            ),
-          ],
-          currentPlayerId: 'me_1',
-        );
-        expect(updated.first.playerId, equals('me_1'));
-        expect(updated.first.rank, equals(1));
-        expect(updated.first.score, equals(30000));
-        expect(updated[1].playerId, equals('p1'));
-        expect(updated[1].rank, equals(2));
+          // 4. Google Play Services unavailable or outdated
+          messenger.setMockMessageHandler('com.skyrush.sky_rush/app_config', (
+            message,
+          ) async {
+            return const StandardMethodCodec().encodeSuccessEnvelope(
+              <String, dynamic>{
+                'packageName': 'com.skyrush.sky_rush',
+                'manifestAppId': '473559285315',
+                'signingSha1': '40:75:55:CE:E8:05:01:A9',
+                'gmsAvailabilityCode': 2,
+                'gmsAvailabilityLabel': 'SERVICE_VERSION_UPDATE_REQUIRED',
+                'playGamesAppStatus': 'unknown',
+                'playGamesAppInstalled': null,
+                'nativeIsAuthenticated': false,
+                'nativeStatus': 'GMS_UNAVAILABLE',
+              },
+            );
+          });
+          final gmsOutdatedRes = await backend.signIn();
+          expect(gmsOutdatedRes.cancelled, isFalse);
+          expect(
+            gmsOutdatedRes.errorMessage,
+            contains('Google Play Services is unavailable or outdated'),
+          );
+          expect(
+            gmsOutdatedRes.errorMessage,
+            contains('SERVICE_VERSION_UPDATE_REQUIRED'),
+          );
+        } finally {
+          messenger.setMockMessageHandler('games_services', null);
+          messenger.setMockMessageHandler(
+            'com.skyrush.sky_rush/app_config',
+            null,
+          );
+          debugDefaultTargetPlatformOverride = null;
+        }
       },
     );
 
     test(
-      'queues offline scores preserving max high score, avoids duplicates, and handles account switching',
+      'handles optional auth, cancellation, offline queue, no duplicate lower submissions, and account switch',
       () async {
         final storage = StorageService();
         await storage.init();
-        final backend = _FakePlayGamesBackend();
-        final service = LeaderboardService(
+        final authBackend = _FakeAuthBackend()..authenticated = false;
+        final lbBackend = _FakeLeaderboardBackend(authBackend);
+        final authService = PlayGamesAuthService(
           storageService: storage,
-          backend: backend,
-          clock: () => DateTime.utc(2026, 12, 6, 12, 0),
+          backend: authBackend,
+        );
+        final leaderboardService = LeaderboardService(
+          storageService: storage,
+          authService: authService,
+          backend: lbBackend,
         );
 
-        await service.initializeOrRefreshIdentity();
+        // Silent startup never triggers signIn UI
+        final (silentProfile, _, _) = await authService.checkSilentAuthStatus();
+        expect(silentProfile.isAuthenticated, isFalse);
+        expect(authBackend.signInCalls, equals(0));
 
-        // Invalid 0 score never submitted
-        final zeroRes = await service.submitCompletedRunScore(0);
-        expect(zeroRes.submitted, isFalse);
-        expect(backend.submittedScores, isEmpty);
+        // Sign-in cancellation reports an honest cancellation status and preserves guest mode
+        authBackend.cancelledSignIn = true;
+        final (cancelProf, _, cancelRaw) = await authService.signIn();
+        expect(cancelRaw.cancelled, isTrue);
+        expect(cancelProf.isAuthenticated, isFalse);
+        expect(authService.lastAuthError, contains('cancelled'));
 
-        // Offline: 500 queued cleanly, subsequent lower 200 does NOT overwrite 500!
-        backend.hasNetwork = false;
-        await service.submitCompletedRunScore(500);
-        await service.submitCompletedRunScore(200);
-        expect(service.pendingScore, equals(500));
-        expect(backend.submittedScores, isEmpty);
+        // Successful sign-in retrieves player profile
+        authBackend.cancelledSignIn = false;
+        final (signedProf, _, _) = await authService.signIn();
+        expect(signedProf.isAuthenticated, isTrue);
+        expect(signedProf.displayName, equals('SkyAce'));
 
-        // Higher offline score 750 updates queue upward cleanly
-        await service.submitCompletedRunScore(750);
-        expect(service.pendingScore, equals(750));
+        // Offline submission preserves max pending score cleanly
+        authBackend.hasNetwork = false;
+        await leaderboardService.submitCompletedRunScore(500);
+        await leaderboardService.submitCompletedRunScore(250);
+        expect(leaderboardService.pendingScore, equals(500));
+        expect(lbBackend.submittedScores, isEmpty);
 
-        // Online returns -> flushes pending 750 once; duplicate 750 skipped afterward
-        backend.hasNetwork = true;
-        final flushed = await service.flushPendingScore();
+        // Reconnect flushes pending score to exact Leaderboard ID once
+        authBackend.hasNetwork = true;
+        final flushed = await leaderboardService.flushPendingScore();
         expect(flushed, isTrue);
-        expect(service.pendingScore, equals(0));
-        expect(service.submittedBestScore, equals(750));
-        expect(backend.submittedScores, equals([750]));
+        expect(
+          lbBackend.submittedScores,
+          equals([(AppConstants.playGamesGlobalLeaderboardId, 500)]),
+        );
 
-        final dup = await service.submitCompletedRunScore(750);
-        expect(dup.submitted, isFalse);
-        expect(backend.submittedScores, equals([750]));
+        // Lower or equal scores never trigger duplicate submissions
+        await leaderboardService.submitCompletedRunScore(500);
+        await leaderboardService.submitCompletedRunScore(320);
+        expect(lbBackend.submittedScores.length, equals(1));
 
-        // Account switches to another GPGS player -> resets previous player's submission state
-        backend.currentPlayerId = 'gpgs_player_2';
-        backend.currentDisplayName = 'CloudRider';
-        final (newProfile, switched, needsPrompt) =
-            await service.initializeOrRefreshIdentity();
+        // Higher score submits cleanly
+        await leaderboardService.submitCompletedRunScore(750);
+        expect(
+          lbBackend.submittedScores,
+          equals([
+            (AppConstants.playGamesGlobalLeaderboardId, 500),
+            (AppConstants.playGamesGlobalLeaderboardId, 750),
+          ]),
+        );
+
+        // Account switch resets prior account's submitted best cache cleanly
+        authBackend.currentPlayerId = 'gpgs_player_2';
+        authBackend.currentDisplayName = 'WingPro';
+        final (_, switched, _) = await authService.checkSilentAuthStatus();
         expect(switched, isTrue);
-        expect(needsPrompt, isFalse);
-        expect(newProfile.playerId, equals('gpgs_player_2'));
-        expect(newProfile.displayName, equals('CloudRider'));
-        expect(service.submittedBestScore, equals(0));
+        await leaderboardService.resetAccountScopedSubmissionCache();
+        expect(leaderboardService.submittedBestScore, equals(0));
 
-        // New player can cleanly submit score on their own account
-        await service.submitCompletedRunScore(300);
-        expect(backend.submittedScores, equals([750, 300]));
+        await leaderboardService.submitCompletedRunScore(300);
+        expect(
+          lbBackend.submittedScores.last,
+          equals((AppConstants.playGamesGlobalLeaderboardId, 300)),
+        );
+
+        // Local nickname remains strictly separate from Play Games gamer name
+        await storage.setPlayerDisplayName('MyLocalNick');
+        expect(storage.getPlayerDisplayName(), equals('MyLocalNick'));
+        expect(storage.getGpgsDisplayName(), equals('WingPro'));
+
+        // Non-cancellation auth error is surfaced loudly (never swallowed)
+        authBackend.authenticated = false;
+        authBackend.currentPlayerId = '';
+        authBackend.authError = 'Sign-in failed (PLAY_GAMES_AUTH_ERROR).';
+        final (errProf, _, errRaw) = await authService.signIn();
+        expect(errProf.isAuthenticated, isFalse);
+        expect(errRaw.cancelled, isFalse);
+        expect(authService.lastAuthError, contains('PLAY_GAMES_AUTH_ERROR'));
+
+        // Explicit sign-out keeps local name/score & stops silent re-login until user signs in
+        authBackend.authenticated = true;
+        authBackend.currentPlayerId = 'gpgs_player_2';
+        await authService.signIn();
+        await authService.signOut();
+        expect(authService.isSignedOutManually, isTrue);
+        final (afterOutProf, _, _) = await authService.checkSilentAuthStatus();
+        expect(afterOutProf.isAuthenticated, isFalse);
+        expect(storage.getPlayerDisplayName(), equals('MyLocalNick'));
       },
     );
   });
 
-  group('Player name setup & Global Leaderboard UI', () {
-    Future<_FakePlayGamesBackend> pumpWithPlayGames(
+  group('Exclusive Leaderboard Sign-In, Settings Navigation & Minimal Layout', () {
+    Future<void> pumpApp(
       WidgetTester tester, {
-      required _FakePlayGamesBackend backend,
+      required _FakeAuthBackend authBackend,
+      required _FakeLeaderboardBackend lbBackend,
       Size surfaceSize = const Size(412, 892),
     }) async {
+      SharedPreferences.setMockInitialValues({
+        AppConstants.keyNameSetupCompleted: true,
+        AppConstants.keyPlayerDisplayName: 'LocalHero',
+      });
       tester.view.physicalSize = surfaceSize;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -429,237 +536,294 @@ void main() {
           audioManager: AudioManager(handleFactory: () => _SilentAudio()),
           adBackend: _NoopAdBackend(),
           iapBackend: _NoopIapBackend(),
-          playGamesBackend: backend,
+          playGamesAuthBackend: authBackend,
+          playGamesLeaderboardBackend: lbBackend,
           splashDuration: const Duration(milliseconds: 20),
         ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 350));
-      return backend;
+    }
+
+    List<LeaderboardEntry> sampleEntries({
+      int count = 10,
+      bool includeCurrentPlayer = false,
+      String currentPlayerId = 'gpgs_guest_upgraded',
+      String currentPlayerName = 'SkyAce',
+    }) {
+      return List<LeaderboardEntry>.generate(count, (i) {
+        final rank = i + 1;
+        final isMe = includeCurrentPlayer && rank == 2;
+        final score = 100 - i * 4;
+        return LeaderboardEntry(
+          rank: rank,
+          displayRank: '#$rank',
+          score: score,
+          formattedScore: '$score',
+          playerId: isMe ? currentPlayerId : 'pilot_$rank',
+          displayName: isMe ? currentPlayerName : 'Pilot $rank',
+          isCurrentPlayer: isMe,
+        );
+      });
     }
 
     testWidgets(
-      'skips name dialog automatically when Play Games provides valid profile name',
+      'removes Leaderboard from Home/GameOver, opens only via Settings, enforces A->B->C->D layout, submits score, shows real rank #125 & sign-out',
       (tester) async {
-        final signedInBackend = _FakePlayGamesBackend()
-          ..authenticated = true
-          ..currentPlayerId = 'gpgs_99'
-          ..currentDisplayName = 'RealPlayGamesHero';
-        await pumpWithPlayGames(tester, backend: signedInBackend);
-
-        expect(find.byType(HomeScreen), findsOneWidget);
-        expect(find.byType(PlayerNameSetupDialog), findsNothing);
-        expect(
-          Get.find<LeaderboardController>().profile.value.displayName,
-          equals('RealPlayGamesHero'),
-        );
-      },
-    );
-
-    testWidgets(
-      'shows one-time display name setup when GPGS profile name is unavailable and saves locally',
-      (tester) async {
-        final guestBackend = _FakePlayGamesBackend()
+        final auth = _FakeAuthBackend()
           ..authenticated = false
-          ..currentPlayerId = ''
-          ..currentDisplayName = '';
-        await pumpWithPlayGames(tester, backend: guestBackend);
-        await tester.pump(const Duration(milliseconds: 100));
+          ..currentPlayerId = 'gpgs_guest_upgraded'
+          ..currentDisplayName = 'SkyAce';
+        final lb = _FakeLeaderboardBackend(auth)
+          ..rawEntries = sampleEntries(count: 10, includeCurrentPlayer: false)
+          ..myEntryOverride = const LeaderboardEntry(
+            playerId: 'gpgs_guest_upgraded',
+            displayName: 'SkyAce',
+            rank: 125,
+            displayRank: '#125',
+            score: 14,
+            formattedScore: '14',
+            isCurrentPlayer: true,
+          );
 
-        expect(find.byType(PlayerNameSetupDialog), findsOneWidget);
-        await tester.enterText(find.byType(TextField), 'TurboSparrow');
-        await tester.tap(find.text('SAVE NAME'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        await pumpApp(tester, authBackend: auth, lbBackend: lb);
 
-        expect(find.byType(PlayerNameSetupDialog), findsNothing);
-        expect(
-          Get.find<LeaderboardController>().profile.value.displayName,
-          equals('TurboSparrow'),
-        );
-        expect(
-          Get.find<LeaderboardController>().needsOneTimeNamePrompt.value,
-          isFalse,
-        );
-      },
-    );
+        // Home screen has NO Leaderboard button and NO Play Games sign-in
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.text('LEADERBOARD'), findsNothing);
+        expect(find.text('Sign in with Google Play Games'), findsNothing);
+        expect(auth.signInCalls, equals(0));
 
-    testWidgets(
-      'renders Global Leaderboard columns, Top 3 styling, YOU badge, filters, outside Top 100 sticky card, offline & retry',
-      (tester) async {
-        final backend = _FakePlayGamesBackend()
-          ..authenticated = true
-          ..currentPlayerId = 'me_top5'
-          ..currentDisplayName = 'SkyAce'
-          ..rawEntries = [
-            LeaderboardEntry(
-              playerId: 'p1',
-              displayName: 'Player A',
-              rank: 1,
-              displayRank: '#1',
-              score: 25600,
-              formattedScore: '25,600',
-              avatarBytes: _sampleAvatarPng,
-            ),
-            const LeaderboardEntry(
-              playerId: 'p2',
-              displayName: 'Player B',
-              rank: 2,
-              displayRank: '#2',
-              score: 22400,
-              formattedScore: '22,400',
-            ),
-            const LeaderboardEntry(
-              playerId: 'p3',
-              displayName: 'Player C',
-              rank: 3,
-              displayRank: '#3',
-              score: 19800,
-              formattedScore: '19,800',
-            ),
-            const LeaderboardEntry(
-              playerId: 'me_top5',
-              displayName: 'SkyAce',
-              rank: 4,
-              displayRank: '#4',
-              score: 17500,
-              formattedScore: '17,500',
-            ),
-          ];
-
-        await pumpWithPlayGames(tester, backend: backend);
-        await tester.tap(find.text('GLOBAL LEADERBOARD'));
+        // Play as guest, score 14, verify Game Over also has NO Leaderboard or Sign-In buttons
+        await tester.tap(find.text('PLAY'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(GameplayScreen), findsOneWidget);
 
-        expect(find.byType(LeaderboardScreen), findsOneWidget);
-        expect(find.text('GLOBAL LEADERBOARD'), findsOneWidget);
-        expect(find.text('RANK'), findsOneWidget);
-        expect(find.text('PLAYER'), findsOneWidget);
-        expect(find.text('PLAYER SCORE'), findsOneWidget);
-        expect(find.text('MY POSITION'), findsOneWidget);
-
-        expect(find.text('Player A'), findsOneWidget);
-        expect(find.text('25,600'), findsOneWidget);
-        expect(find.text('YOU'), findsOneWidget);
-        expect(find.text('YOUR RANK #4'), findsOneWidget);
-        expect(find.text('17,500'), findsNWidgets(2)); // Row + My Position card
-
-        // Filter tabs Daily / Weekly / All Time trigger GPGS query cleanly
-        await tester.tap(find.text('DAILY'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(backend.lastRequestedSpan, equals(LeaderboardTimeSpan.daily));
-
-        await tester.tap(find.text('WEEKLY'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(backend.lastRequestedSpan, equals(LeaderboardTimeSpan.weekly));
-
-        // Outside Top 100 scenario: player rank #1,245 shown strictly in sticky MY POSITION card
-        backend.currentPlayerId = 'outside_user';
-        backend.currentDisplayName = 'OuterFlier';
-        backend.rawEntries = [
-          const LeaderboardEntry(
-            playerId: 'p1',
-            displayName: 'ChampionX',
-            rank: 1,
-            displayRank: '#1',
-            score: 25600,
-            formattedScore: '25,600',
-          ),
-        ];
-        backend.rawMyEntry = const LeaderboardEntry(
-          playerId: 'outside_user',
-          displayName: 'OuterFlier',
-          rank: 1245,
-          displayRank: '#1,245',
-          score: 4850,
-          formattedScore: '4,850',
-          isCurrentPlayer: true,
-        );
-        await tester.tap(find.text('ALL TIME'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
-
-        expect(find.text('YOUR RANK #1,245'), findsOneWidget);
-        expect(find.text('4,850'), findsOneWidget);
-        expect(find.text('YOU'), findsNothing); // Not duplicated inside Top list!
-
-        // Unavailable personal rank shows honest "Rank unavailable" (no fake rank)
-        backend.rawMyEntry = null;
-        await tester.tap(find.byIcon(Icons.refresh_rounded));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
-        expect(find.text('Rank unavailable'), findsOneWidget);
-
-        // Offline shows clear Offline state with Retry (zero fake rows)
-        backend.hasNetwork = false;
-        await tester.tap(find.byIcon(Icons.refresh_rounded));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
-        expect(find.text('OFFLINE'), findsOneWidget);
-        expect(find.text('ChampionX'), findsNothing);
-        expect(find.text('RETRY'), findsOneWidget);
-
-        // Retry after network restored recovers clean live list
-        backend.hasNetwork = true;
-        await tester.tap(find.text('RETRY'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
-        expect(find.text('ChampionX'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      'supports compact 320x568 and tablet 800x1280 layouts + GameOver score auto-submission',
-      (tester) async {
-        final backend = _FakePlayGamesBackend()
-          ..rawEntries = const [
-            LeaderboardEntry(
-              playerId: 'p1',
-              displayName: 'LeaderOne',
-              rank: 1,
-              displayRank: '#1',
-              score: 999,
-              formattedScore: '999',
-            ),
-          ];
-
-        // Compact phone viewport (320x568)
-        await pumpWithPlayGames(
-          tester,
-          backend: backend,
-          surfaceSize: const Size(320, 568),
-        );
-        await tester.ensureVisible(find.text('GLOBAL LEADERBOARD'));
-        await tester.pump();
-        await tester.tap(find.text('GLOBAL LEADERBOARD'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
-        expect(find.byType(LeaderboardScreen), findsOneWidget);
-        expect(find.text('MY POSITION'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        // Tablet viewport (800x1280) layout check
-        tester.view.physicalSize = const Size(800, 1280);
-        await tester.pump();
-        expect(find.byType(LeaderboardScreen), findsOneWidget);
-        expect(find.text('LeaderOne'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        // Trigger GameController completion -> automatically submits valid final score
         final gameCtrl = Get.find<GameController>();
-        gameCtrl.prepareNewRun();
+        final settings = Get.find<SettingsController>();
         gameCtrl.startPlaying();
-        for (var i = 0; i < 12; i++) {
+        for (var i = 0; i < 14; i++) {
           gameCtrl.incrementScore();
         }
         await gameCtrl.triggerGameOver();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(backend.submittedScores, contains(12));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(settings.bestScore.value, equals(14));
+        expect(lb.submittedScores, isEmpty);
+        expect(find.text('GAME OVER'), findsOneWidget);
+        expect(find.text('LEADERBOARD'), findsNothing);
+        expect(find.text('Sign in with Google Play Games'), findsNothing);
+
+        // Return Home -> navigate into Settings -> open Global Leaderboard
+        await tester.tap(find.text('HOME'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(HomeScreen), findsOneWidget);
+
+        await tester.tap(find.text('SETTINGS'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(SettingsScreen), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('settings_leaderboard_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(LeaderboardScreen), findsOneWidget);
+
+        // Removed legacy clutter strings must NOT exist
+        expect(find.text('GUEST PROFILE (LOCAL)'), findsNothing);
+        expect(find.text('Global Rankings Locked'), findsNothing);
+        expect(find.textContaining('Use Sign In above'), findsNothing);
+        expect(find.text('RETRY STATUS CHECK'), findsNothing);
+        expect(find.textContaining('Local vs'), findsNothing);
+
+        // Exact layout order A (Player Header) -> B (Player Rank) -> C (Previous Best) -> D (Sign In)
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('leaderboard_player_header')),
+            matching: find.byType(AnimatedBirdWidget),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('LocalHero'), findsOneWidget);
+        expect(
+          (tester.widget<Text>(find.byKey(const Key('leaderboard_rank_value'))))
+              .data,
+          equals('--'),
+        );
+        expect(
+          (tester.widget<Text>(
+            find.byKey(const Key('leaderboard_best_score_value')),
+          )).data,
+          equals('14'),
+        );
+        expect(find.text('Sign in with Google Play Games'), findsOneWidget);
+
+        final headerTop = tester
+            .getTopLeft(find.byKey(const Key('leaderboard_player_header')))
+            .dy;
+        final rankTop = tester
+            .getTopLeft(find.byKey(const Key('leaderboard_rank_card')))
+            .dy;
+        final bestTop = tester
+            .getTopLeft(find.byKey(const Key('leaderboard_best_score_card')))
+            .dy;
+        final signInTop = tester
+            .getTopLeft(find.byKey(const Key('leaderboard_sign_in_button')))
+            .dy;
+        expect(headerTop, lessThan(rankTop));
+        expect(rankTop, lessThan(bestTop));
+        expect(bestTop, lessThan(signInTop));
+
+        // Tap bottom Sign in with Google Play Games -> submits 14, updates name & rank #125
+        await tester.tap(find.byKey(const Key('leaderboard_sign_in_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(auth.signInCalls, equals(1));
+        expect(
+          lb.submittedScores,
+          equals([(AppConstants.playGamesGlobalLeaderboardId, 14)]),
+        );
+        expect(find.text('SkyAce'), findsWidgets);
+        expect(find.text('#125'), findsWidgets);
+        expect(
+          (tester.widget<Text>(find.byKey(const Key('leaderboard_rank_value'))))
+              .data,
+          equals('#125'),
+        );
+        expect(find.text('Pilot 1'), findsOneWidget);
+        expect(find.text('Sign in with Google Play Games'), findsNothing);
+        expect(
+          find.byKey(const Key('leaderboard_account_bar')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('leaderboard_sign_out_button')),
+          findsOneWidget,
+        );
+
+        // Error + offline retry recovery cleanly
+        lb.forcedStatus = LeaderboardLoadStatus.error;
+        await tester.tap(find.byKey(const Key('leaderboard_refresh_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('RETRY'), findsOneWidget);
+
+        auth.hasNetwork = false;
+        await tester.tap(find.text('RETRY'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.textContaining('Offline'), findsWidgets);
+
+        auth.hasNetwork = true;
+        lb.forcedStatus = LeaderboardLoadStatus.loaded;
+        await tester.tap(find.text('RETRY'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Pilot 1'), findsOneWidget);
+
+        // Sign out replaces account bar with Sign in button, clears rank to '--', keeps local best '14'
+        await tester.tap(find.byKey(const Key('leaderboard_sign_out_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(
+          (tester.widget<Text>(find.byKey(const Key('leaderboard_rank_value'))))
+              .data,
+          equals('--'),
+        );
+        expect(
+          (tester.widget<Text>(
+            find.byKey(const Key('leaderboard_best_score_value')),
+          )).data,
+          equals('14'),
+        );
+        expect(find.text('Sign in with Google Play Games'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'handles Game Over submission dedup and compact 320x568 / 800x1280 layouts without overflow',
+      (tester) async {
+        final auth = _FakeAuthBackend()..authenticated = true;
+        final lb = _FakeLeaderboardBackend(auth)
+          ..rawEntries = sampleEntries(count: 10, includeCurrentPlayer: true);
+
+        await pumpApp(
+          tester,
+          authBackend: auth,
+          lbBackend: lb,
+          surfaceSize: const Size(320, 568),
+        );
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.text('LEADERBOARD'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Open Leaderboard from Settings on compact 320x568 screen with zero overflow
+        await tester.ensureVisible(find.text('SETTINGS'));
+        await tester.pump();
+        await tester.tap(find.text('SETTINGS'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byKey(const Key('settings_leaderboard_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(find.byType(LeaderboardScreen), findsOneWidget);
+        expect(find.text('SkyAce'), findsWidgets);
+        expect(find.text('#2'), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        // Signed-in run completes with 20 -> submits 20 once after Game Over
+        await tester.ensureVisible(find.text('PLAY'));
+        await tester.pump();
+        await tester.tap(find.text('PLAY'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final gameCtrl = Get.find<GameController>();
+        gameCtrl.startPlaying();
+        for (var i = 0; i < 20; i++) {
+          gameCtrl.incrementScore();
+        }
+        await gameCtrl.triggerGameOver();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          lb.submittedScores,
+          equals([(AppConstants.playGamesGlobalLeaderboardId, 20)]),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Replay lower score (8) -> NOT submitted over 20!
+        await tester.ensureVisible(find.text('PLAY AGAIN'));
+        await tester.pump();
+        await tester.tap(find.text('PLAY AGAIN'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        gameCtrl.startPlaying();
+        for (var i = 0; i < 8; i++) {
+          gameCtrl.incrementScore();
+        }
+        await gameCtrl.triggerGameOver();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(lb.submittedScores.length, equals(1));
+
+        // Verify tablet viewport layout cleanly
+        tester.view.physicalSize = const Size(800, 1280);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
       },
     );
   });

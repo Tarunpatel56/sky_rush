@@ -192,3 +192,25 @@ class LeaderboardFetchResult {
   final LeaderboardEntry? myEntry;
   final String? errorMessage;
 }
+
+/// Outcome of requesting the official Google Play Games leaderboard overlay.
+enum LeaderboardOpenOutcome {
+  opened,
+  unauthenticated,
+  offline,
+  notConfigured,
+  error,
+}
+
+/// Result returned when opening the official Play Games leaderboard UI.
+class LeaderboardOpenResult {
+  const LeaderboardOpenResult({
+    required this.outcome,
+    this.errorMessage,
+  });
+
+  final LeaderboardOpenOutcome outcome;
+  final String? errorMessage;
+
+  bool get isOpened => outcome == LeaderboardOpenOutcome.opened;
+}

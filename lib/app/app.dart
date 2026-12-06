@@ -21,10 +21,12 @@ import 'package:sky_rush/screens/home/home_screen.dart';
 import 'package:sky_rush/screens/how_to_play/how_to_play_screen.dart';
 import 'package:sky_rush/screens/leaderboard/leaderboard_screen.dart';
 import 'package:sky_rush/screens/missions/missions_screen.dart';
+import 'package:sky_rush/screens/player_setup/player_setup_screen.dart';
 import 'package:sky_rush/screens/settings/settings_screen.dart';
 import 'package:sky_rush/screens/splash/splash_screen.dart';
 import 'package:sky_rush/services/analytics_manager.dart';
 import 'package:sky_rush/services/leaderboard_service.dart';
+import 'package:sky_rush/services/play_games_auth_service.dart';
 import 'package:sky_rush/services/transaction_manager.dart';
 
 /// Root GetMaterialApp defining Sky Rush theme, dependency bindings, and routes,
@@ -38,7 +40,8 @@ class SkyRushApp extends StatefulWidget {
     this.iapBackend,
     this.purchaseVerifier,
     this.analyticsBackend,
-    this.playGamesBackend,
+    this.playGamesAuthBackend,
+    this.playGamesLeaderboardBackend,
     this.splashDuration,
     this.initialRoute = AppRoutes.splash,
   });
@@ -49,7 +52,8 @@ class SkyRushApp extends StatefulWidget {
   final IapBackend? iapBackend;
   final PurchaseVerifier? purchaseVerifier;
   final AnalyticsBackend? analyticsBackend;
-  final PlayGamesBackend? playGamesBackend;
+  final PlayGamesAuthBackend? playGamesAuthBackend;
+  final PlayGamesLeaderboardBackend? playGamesLeaderboardBackend;
   final Duration? splashDuration;
   final String initialRoute;
 
@@ -183,7 +187,8 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
         iapBackend: widget.iapBackend,
         purchaseVerifier: widget.purchaseVerifier,
         analyticsBackend: widget.analyticsBackend,
-        playGamesBackend: widget.playGamesBackend,
+        playGamesAuthBackend: widget.playGamesAuthBackend,
+        playGamesLeaderboardBackend: widget.playGamesLeaderboardBackend,
       ),
       initialRoute: widget.initialRoute,
       defaultTransition: Transition.fadeIn,
@@ -192,6 +197,11 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
         GetPage<void>(
           name: AppRoutes.splash,
           page: () => SplashScreen(splashDuration: widget.splashDuration),
+        ),
+        GetPage<void>(
+          name: AppRoutes.playerSetup,
+          page: () => const PlayerSetupScreen(),
+          transition: Transition.fadeIn,
         ),
         GetPage<void>(
           name: AppRoutes.home,

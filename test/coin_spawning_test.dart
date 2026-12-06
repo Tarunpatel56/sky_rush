@@ -143,13 +143,43 @@ void main() {
         }
       }
 
-      // 10 sessions x 30s = 300s of flight. Old ~2.78 coins/s (~834 coins);
-      // tuned spawner targets ~40-50% reduction (~1.25-1.75 coins/s, ~375-525).
-      expect(totalSpawned, greaterThanOrEqualTo(350));
-      expect(totalSpawned, lessThanOrEqualTo(540));
+      // 10 sessions x 30s = 300s of flight without increasing spawn frequency:
+      // max 2 coins per pattern keeps total coin spawns lower than old 3-coin rates.
+      expect(totalSpawned, greaterThanOrEqualTo(180));
+      expect(totalSpawned, lessThanOrEqualTo(390));
       expect(overlappingSpawns, equals(0));
       expect(minY, greaterThanOrEqualTo(140.0));
       expect(maxY, lessThanOrEqualTo(GameConfig.playableHeight - 140.0));
+    });
+
+    test('caps every pattern at max 2 coins across all pattern seeds without increasing frequency', () {
+      expect(CoinSpawner.maxCoinsPerPattern, equals(2));
+      expect(GameConfig.coinPatternSpacing, greaterThanOrEqualTo(300.0));
+      expect(GameConfig.coinSpawnChanceBetweenObstacles, lessThanOrEqualTo(0.85));
+
+      for (var seed = 0; seed < 40; seed++) {
+        final spawner = CoinSpawner(random: math.Random(seed));
+        final spawnedPerStep = <int>[];
+        for (var step = 0; step < 180; step++) {
+          final batch = <CoinComponent>[];
+          spawner.update(
+            dt: 0.05,
+            scrollSpeed: 170,
+            worldWidth: 450,
+            birdCenter: const Offset(126, 340),
+            birdRadius: GameConfig.birdHitRadius,
+            obstacles: const [],
+            onSpawn: batch.add,
+            onCollected: (_) {},
+          );
+          if (batch.isNotEmpty) {
+            spawnedPerStep.add(batch.length);
+            expect(batch.length, lessThanOrEqualTo(2));
+            expect(batch.length, greaterThanOrEqualTo(1));
+          }
+        }
+        expect(spawnedPerStep, isNotEmpty);
+      }
     });
 
     test('aligns pattern coins to both low and high player flight trajectories', () {
@@ -215,8 +245,8 @@ void main() {
         gapHeight: 168,
         onPassed: (_) {},
       );
-      final edgeCoins = <CoinComponent>[];
-      for (var step = 0; step < 65; step++) {
+      final edgeSpawnPositions = <Offset>[];
+      for (var step = 0; step < 100; step++) {
         obsNearEdge.configure(
           startX: 480,
           gapCenterY: 450,
@@ -230,18 +260,18 @@ void main() {
           birdCenter: const Offset(126, 195),
           birdRadius: GameConfig.birdHitRadius,
           obstacles: [obsNearEdge],
-          onSpawn: edgeCoins.add,
+          onSpawn: (c) => edgeSpawnPositions.add(Offset(c.position.x, c.position.y)),
           onCollected: (_) {},
         );
       }
 
-      expect(edgeCoins, isNotEmpty);
-      for (final c in edgeCoins) {
-        final center = Offset(c.position.x, c.position.y);
+      expect(edgeSpawnPositions, isNotEmpty);
+      final horizontalClear = GameConfig.coinRadius + 24.0;
+      for (final center in edgeSpawnPositions) {
         expect(
           CollisionManager.circleIntersectsRect(
             center,
-            GameConfig.coinRadius,
+            horizontalClear,
             obsNearEdge.topBodyRect,
           ),
           isFalse,
@@ -249,15 +279,145 @@ void main() {
         expect(
           CollisionManager.circleIntersectsRect(
             center,
-            GameConfig.coinRadius,
+            horizontalClear,
+            obsNearEdge.topCapRect,
+          ),
+          isFalse,
+        );
+        expect(
+          CollisionManager.circleIntersectsRect(
+            center,
+            horizontalClear,
+            obsNearEdge.bottomCapRect,
+          ),
+          isFalse,
+        );
+        expect(
+          CollisionManager.circleIntersectsRect(
+            center,
+            horizontalClear,
             obsNearEdge.bottomBodyRect,
           ),
           isFalse,
         );
-        // Must sit cleanly inside obstacle's reachable corridor
-        expect(c.position.y, greaterThanOrEqualTo(obsNearEdge.gapTop + GameConfig.coinRadius));
-        expect(c.position.y, lessThanOrEqualTo(obsNearEdge.gapBottom - GameConfig.coinRadius));
+        // Never behind/inside pipe X-band and strictly inside obstacle's reachable corridor
+        expect(
+          center.dx,
+          greaterThan(
+            obsNearEdge.x + GameConfig.obstacleCapWidth + horizontalClear - 0.01,
+          ),
+        );
+        expect(center.dy, greaterThanOrEqualTo(obsNearEdge.gapTop + GameConfig.coinRadius + 14.0));
+        expect(center.dy, lessThanOrEqualTo(obsNearEdge.gapBottom - GameConfig.coinRadius - 14.0));
       }
+    });
+
+    test('spawns coins cleanly across high, mid, and low obstacle heights with full physics reachability', () async {
+      // Test extreme obstacle altitudes directly: high (205), mid (340), low (490)
+      for (final gapY in [205.0, 340.0, 490.0]) {
+        final spawner = CoinSpawner(random: math.Random(19));
+        final spawnedPositions = <Offset>[];
+        final obs = ObstaclePair(
+          startX: 480,
+          gapCenterY: gapY,
+          gapHeight: GameConfig.minGapHeight,
+          onPassed: (_) {},
+        );
+        for (var step = 0; step < 140; step++) {
+          obs.configure(
+            startX: 480,
+            gapCenterY: gapY,
+            gapHeight: GameConfig.minGapHeight,
+            onPassed: (_) {},
+          );
+          spawner.update(
+            dt: 0.05,
+            scrollSpeed: 190,
+            worldWidth: 450,
+            birdCenter: Offset(126, gapY),
+            birdRadius: GameConfig.birdHitRadius,
+            obstacles: [obs],
+            obstacleSpacing: GameConfig.minObstacleSpacing,
+            onSpawn: (c) => spawnedPositions.add(Offset(c.position.x, c.position.y)),
+            onCollected: (_) {},
+          );
+        }
+        expect(spawnedPositions, isNotEmpty);
+        for (final pos in spawnedPositions) {
+          expect(pos.dy, greaterThanOrEqualTo(185.0));
+          expect(pos.dy, lessThanOrEqualTo(GameConfig.playableHeight - 175.0));
+          expect(pos.dy, greaterThanOrEqualTo(obs.gapTop + GameConfig.coinRadius + 15.0));
+          expect(pos.dy, lessThanOrEqualTo(obs.gapBottom - GameConfig.coinRadius - 15.0));
+          expect(
+            pos.dx,
+            greaterThanOrEqualTo(
+              obs.x + GameConfig.obstacleCapWidth + GameConfig.coinRadius + 24.0,
+            ),
+          );
+        }
+      }
+
+      // Simulate active bird physics pilot collecting spawned corridor & gap coins
+      // while flying safely through obstacles without collisions.
+      final game = SkyRushGame(
+        gameController: gameController,
+        random: math.Random(77),
+      );
+      game.onGameResize(Vector2(450, 800));
+      await game.onLoad();
+      game.world.updateTree(0);
+      game.handleTap();
+
+      final baselineWallet = coinManager.walletBalance.value;
+      for (var frame = 0; frame < 3600; frame++) {
+        if (gameController.playState.value == GamePlayState.gameOver) {
+          game.restartGame();
+          game.world.updateTree(0);
+          game.handleTap();
+        }
+        double targetY = 340.0;
+        for (final o in game.activeObstacles) {
+          if (o.centerX + 36 >= game.bird.position.x) {
+            targetY = o.gapCenterY;
+            break;
+          }
+        }
+        if (game.bird.position.y > targetY + 12 && game.bird.velocityY > -35) {
+          game.handleTap();
+        }
+        game.update(1.0 / 60.0);
+
+        // Every active non-gap pattern coin must keep horizontal pipe clearance
+        for (final c in game.activeCoins) {
+          expect(c.position.y, greaterThanOrEqualTo(140.0));
+          expect(c.position.y, lessThanOrEqualTo(GameConfig.playableHeight - 140.0));
+          for (final obs in game.activeObstacles) {
+            final isGapCoin = (c.position.x - obs.centerX).abs() < 2.0 &&
+                (c.position.y - obs.gapCenterY).abs() < 12.0;
+            if (!isGapCoin) {
+              expect(
+                CollisionManager.circleIntersectsRect(
+                  Offset(c.position.x, c.position.y),
+                  GameConfig.coinRadius + 20.0,
+                  obs.topBodyRect,
+                ),
+                isFalse,
+              );
+              expect(
+                CollisionManager.circleIntersectsRect(
+                  Offset(c.position.x, c.position.y),
+                  GameConfig.coinRadius + 20.0,
+                  obs.bottomBodyRect,
+                ),
+                isFalse,
+              );
+            }
+          }
+        }
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(coinManager.walletBalance.value - baselineWallet, greaterThan(5));
+      game.onDispose();
     });
 
     test('maintains consistent playable bounds across phone and tablet screen sizes', () async {

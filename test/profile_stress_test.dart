@@ -303,7 +303,9 @@ void main() {
 
   testWidgets('Profile 2: 10 Home <-> Gameplay route cycles & background ticker leak check', (tester) async {
     Get.reset();
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'sky_rush_name_setup_done_v1': true,
+    });
     tester.view.physicalSize = const Size(412, 892);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);

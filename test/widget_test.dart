@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sky_rush/app/app.dart';
 import 'package:sky_rush/app/routes.dart';
 import 'package:sky_rush/controllers/game_controller.dart';
+import 'package:sky_rush/controllers/settings_controller.dart';
+import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/data/models/coin_package_data.dart';
 import 'package:sky_rush/game/managers/ad_manager.dart';
@@ -22,6 +24,7 @@ import 'package:sky_rush/screens/gameplay/gameplay_screen.dart';
 import 'package:sky_rush/screens/home/home_screen.dart';
 import 'package:sky_rush/screens/how_to_play/how_to_play_screen.dart';
 import 'package:sky_rush/screens/missions/missions_screen.dart';
+import 'package:sky_rush/screens/player_setup/player_setup_screen.dart';
 import 'package:sky_rush/screens/settings/settings_screen.dart';
 import 'package:sky_rush/widgets/banner_ad_widget.dart';
 
@@ -128,7 +131,16 @@ void main() {
     Duration splashDuration = const Duration(milliseconds: 50),
     IapBackend? iapBackend,
     AdBackend? adBackend,
+    bool setupCompleted = true,
   }) async {
+    if (setupCompleted) {
+      SharedPreferences.setMockInitialValues({
+        AppConstants.keyNameSetupCompleted: true,
+        AppConstants.keyPlayerDisplayName: 'TestPilot',
+      });
+    } else {
+      SharedPreferences.setMockInitialValues({});
+    }
     tester.view.physicalSize = surfaceSize;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -156,8 +168,39 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
   }
 
-  testWidgets('Splash screen launches and navigates cleanly to Home screen', (tester) async {
-    await pumpSkyRushApp(tester);
+  testWidgets('First launch opens Player Setup once and saves nickname for future launches', (tester) async {
+    await pumpSkyRushApp(tester, setupCompleted: false);
+
+    expect(find.text('SKY RUSH'), findsOneWidget);
+    await pumpPastSplash(tester);
+
+    expect(find.byType(PlayerSetupScreen), findsOneWidget);
+    expect(find.text('PILOT PROFILE'), findsNothing);
+    expect(find.textContaining('Local vs'), findsNothing);
+    expect(find.text('Enter Your Name'), findsOneWidget);
+    expect(find.text('Sign in with Google Play Games'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('player_name_input')),
+      'CloudRunner',
+    );
+    await tester.tap(find.byKey(const Key('save_player_name_button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(
+      Get.find<SettingsController>().localPlayerName.value,
+      equals('CloudRunner'),
+    );
+    expect(
+      Get.find<SettingsController>().hasCompletedPlayerSetup.value,
+      isTrue,
+    );
+  });
+
+  testWidgets('Splash screen launches and navigates cleanly to Home screen after setup', (tester) async {
+    await pumpSkyRushApp(tester, setupCompleted: true);
 
     expect(find.text('SKY RUSH'), findsOneWidget);
     expect(find.text('WARMING UP WINGS...'), findsOneWidget);

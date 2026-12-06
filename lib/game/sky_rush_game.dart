@@ -14,6 +14,7 @@ import 'package:sky_rush/game/components/ground.dart';
 import 'package:sky_rush/game/components/obstacle.dart';
 import 'package:sky_rush/game/components/particle_effects.dart';
 import 'package:sky_rush/game/components/score_component.dart';
+import 'package:sky_rush/game/components/weather_layer.dart';
 import 'package:sky_rush/game/managers/bird_skin_manager.dart';
 import 'package:sky_rush/game/managers/coin_spawner.dart';
 import 'package:sky_rush/game/managers/collision_manager.dart';
@@ -26,8 +27,12 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     required this.gameController,
     this.skinManager,
     this.onGameOverSettled,
+    bool dynamicDayNightEnabled = true,
+    bool weatherEffectsEnabled = true,
     math.Random? random,
-  })  : _obstacleManager = ObstacleManager(random: random),
+  })  : _isDynamicDayNight = dynamicDayNightEnabled,
+        _isWeatherEffects = weatherEffectsEnabled,
+        _obstacleManager = ObstacleManager(random: random),
         _coinSpawner = CoinSpawner(random: random),
         _collisionManager = const CollisionManager();
 
@@ -38,7 +43,11 @@ class SkyRushGame extends FlameGame with TapCallbacks {
   final CoinSpawner _coinSpawner;
   final CollisionManager _collisionManager;
 
+  bool _isDynamicDayNight;
+  bool _isWeatherEffects;
+
   late SkyBackgroundComponent _background;
+  late WeatherLayer _weatherLayer;
   late GroundComponent _ground;
   late BirdComponent _bird;
   late final _PooledObstacleLayer _obstacleLayer =
@@ -59,15 +68,34 @@ class SkyRushGame extends FlameGame with TapCallbacks {
   static const double _maxFrameDt = 0.04;
 
   bool _worldReady = true;
+  bool _componentsReady = false;
   bool _gameOverSettled = false;
   bool _disposed = false;
 
   double get worldWidth => _worldWidth;
   double get currentScrollSpeed => _currentScrollSpeed;
   BirdComponent get bird => _bird;
+  SkyBackgroundComponent get background => _background;
+  WeatherLayer get weatherLayer => _weatherLayer;
   List<ObstaclePair> get activeObstacles => _obstacleManager.activeObstacles;
   List<CoinComponent> get activeCoins => _coinSpawner.activeCoins;
   bool get hasSettledGameOver => _gameOverSettled;
+
+  /// Updates the Dynamic Day/Night backdrop cycle preference live.
+  void setDynamicDayNightEnabled(bool enabled) {
+    _isDynamicDayNight = enabled;
+    if (!_disposed && (_componentsReady || isLoaded)) {
+      _background.setDynamicEnabled(enabled);
+    }
+  }
+
+  /// Updates the atmospheric weather particle preference live.
+  void setWeatherEffectsEnabled(bool enabled) {
+    _isWeatherEffects = enabled;
+    if (!_disposed && (_componentsReady || isLoaded)) {
+      _weatherLayer.setEnabled(enabled);
+    }
+  }
 
   void trimMemory() {
     if (!_disposed && isLoaded) {
@@ -90,7 +118,14 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     camera.viewfinder.position = Vector2.zero();
     _syncViewportScale(size);
 
-    _background = SkyBackgroundComponent(worldWidth: _worldWidth);
+    _background = SkyBackgroundComponent(
+      worldWidth: _worldWidth,
+      dynamicEnabled: _isDynamicDayNight,
+    );
+    _weatherLayer = WeatherLayer(
+      worldWidth: _worldWidth,
+      enabled: _isWeatherEffects,
+    );
     _ground = GroundComponent(worldWidth: _worldWidth);
     _bird = BirdComponent(
       startX: GameConfig.birdXForWorldWidth(_worldWidth),
@@ -98,6 +133,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     );
 
     _background.priority = 0;
+    _weatherLayer.priority = 1;
     _obstacleLayer.priority = 2;
     _coinLayer.priority = 3;
     _ground.priority = 5;
@@ -111,6 +147,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     ]);
 
     await world.add(_background);
+    await world.add(_weatherLayer);
     await world.add(_obstacleLayer);
     await world.add(_coinLayer);
     await world.add(_ground);
@@ -118,6 +155,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     await world.add(_particleLayer);
     await world.add(_scorePopupLayer);
 
+    _componentsReady = true;
     gameController.prepareNewRun();
   }
 
@@ -134,11 +172,16 @@ class SkyRushGame extends FlameGame with TapCallbacks {
   void onDispose() {
     if (_disposed) return;
     _disposed = true;
+    _componentsReady = false;
     pauseEngine();
     _obstacleManager.clear();
     _coinSpawner.clear();
     _particleLayer.clear();
     _scorePopupLayer.clear();
+    _weatherLayer.setMotion(
+      scrollSpeed: GameConfig.baseScrollSpeed,
+      frozen: false,
+    );
     if (isLoaded) {
       _bird.clearAllCache();
       world.removeAll(world.children);
@@ -155,6 +198,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     _syncViewportScale(size);
     if (isLoaded) {
       _background.updateWorldWidth(_worldWidth);
+      _weatherLayer.updateWorldWidth(_worldWidth);
       _ground.updateWorldWidth(_worldWidth);
       _bird.updateX(GameConfig.birdXForWorldWidth(_worldWidth));
     }
@@ -257,6 +301,10 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     _coinSpawner.clear();
     _particleLayer.clear();
     _scorePopupLayer.clear();
+    _weatherLayer.setMotion(
+      scrollSpeed: GameConfig.baseScrollSpeed,
+      frozen: false,
+    );
 
     _currentScrollSpeed = GameConfig.baseScrollSpeed;
     _smoothedDt = 1.0 / 60.0;
@@ -291,6 +339,10 @@ class SkyRushGame extends FlameGame with TapCallbacks {
         scrollSpeed: GameConfig.baseScrollSpeed * 0.75,
         frozen: false,
       );
+      _weatherLayer.setMotion(
+        scrollSpeed: GameConfig.baseScrollSpeed * 0.75,
+        frozen: false,
+      );
       _ground.setMotion(
         scrollSpeed: GameConfig.baseScrollSpeed,
         frozen: false,
@@ -304,6 +356,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
       if (_worldReady) {
         _worldReady = false;
         _background.setMotion(scrollSpeed: 0, frozen: true);
+        _weatherLayer.setMotion(scrollSpeed: 0, frozen: true);
         _ground.setMotion(scrollSpeed: 0, frozen: true);
       }
       super.update(frameDt);
@@ -350,6 +403,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
     _currentScrollSpeed += (targetSpeed - _currentScrollSpeed) * easeFactor;
 
     _background.setMotion(scrollSpeed: _currentScrollSpeed, frozen: false);
+    _weatherLayer.setMotion(scrollSpeed: _currentScrollSpeed, frozen: false);
     _ground.setMotion(scrollSpeed: _currentScrollSpeed, frozen: false);
 
     // Single lean physics pass per frame eliminates CPU doubling on slower devices.
@@ -385,6 +439,7 @@ class SkyRushGame extends FlameGame with TapCallbacks {
       birdCenter: Offset(_bird.position.x, _bird.position.y),
       birdRadius: GameConfig.birdHitRadius,
       obstacles: _obstacleManager.activeObstacles,
+      obstacleSpacing: GameConfig.spacingForScore(gameController.score.value),
       onSpawn: _mountCoin,
       onCollected: _handleCoinCollected,
     );

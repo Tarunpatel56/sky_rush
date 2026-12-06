@@ -189,10 +189,13 @@ class _GameOverOverlayState extends State<GameOverOverlay>
                                   ),
                                 ],
                               ),
-                              child: Text(
-                                'GAME OVER',
-                                style: AppTextStyles.displayTitle.copyWith(
-                                  fontSize: 32,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  'GAME OVER',
+                                  style: AppTextStyles.displayTitle.copyWith(
+                                    fontSize: 32,
+                                  ),
                                 ),
                               ),
                             ),
@@ -224,26 +227,29 @@ class _GameOverOverlayState extends State<GameOverOverlay>
                                       width: 2.5,
                                     ),
                                   ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.auto_awesome_rounded,
-                                        color: AppColors.inkOutline,
-                                        size: 18,
-                                      ),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'NEW HIGH SCORE!',
-                                        style: TextStyle(
-                                          fontFamily: AppTextStyles.fontFamily,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 1.0,
+                                  child: const FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.auto_awesome_rounded,
                                           color: AppColors.inkOutline,
+                                          size: 18,
                                         ),
-                                      ),
-                                    ],
+                                        SizedBox(width: 6),
+                                        Text(
+                                          'NEW HIGH SCORE!',
+                                          style: TextStyle(
+                                            fontFamily: AppTextStyles.fontFamily,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 1.0,
+                                            color: AppColors.inkOutline,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -336,19 +342,6 @@ class _GameOverOverlayState extends State<GameOverOverlay>
                               color: AppColors.skyBlue,
                               shadowColor: AppColors.royalBlue,
                               onPressed: widget.onHome,
-                            ),
-                            const SizedBox(height: 10),
-                            CustomButton(
-                              width: double.infinity,
-                              height: 46,
-                              fontSize: 14.5,
-                              label: 'GLOBAL LEADERBOARD',
-                              icon: Icons.leaderboard_rounded,
-                              color: AppColors.sunnyYellow,
-                              shadowColor: const Color(0xFFCC8200),
-                              textColor: AppColors.inkOutline,
-                              onPressed: () =>
-                                  Get.toNamed(AppRoutes.leaderboard),
                             ),
                           ],
                         ),

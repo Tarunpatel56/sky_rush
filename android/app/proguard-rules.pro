@@ -12,6 +12,8 @@
 -keep class com.android.billingclient.** { *; }
 -keep class com.google.android.gms.ads.** { *; }
 -keep class com.google.android.gms.games.** { *; }
+-keep class com.google.android.gms.common.api.** { *; }
+-keep class com.abedalkareem.games_services.** { *; }
 
 # Keep Room generated database implementations & constructors (required by WorkManager / AdMob under R8 full mode)
 -keep class * extends androidx.room.RoomDatabase {

@@ -2,30 +2,44 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/data/models/leaderboard_models.dart';
 import 'package:sky_rush/services/leaderboard_service.dart';
+import 'package:sky_rush/services/play_games_auth_service.dart';
 
-/// Reactive controller managing GPGS sign-in, profile identity, one-time
-/// display-name fallback, score submission & offline queue, and leaderboard state.
+/// Reactive coordinator connecting [PlayGamesAuthService] and
+/// [LeaderboardService] cleanly to SkyRush UI screens.
 class LeaderboardController extends GetxController {
   LeaderboardController({
     required StorageService storageService,
-    PlayGamesBackend? backend,
+    PlayGamesAuthBackend? authBackend,
+    PlayGamesLeaderboardBackend? leaderboardBackend,
+    PlayGamesAuthService? authService,
     LeaderboardService? service,
-  }) : _service = service ??
-            LeaderboardService(
-              storageService: storageService,
-              backend: backend,
-            );
+  }) {
+    _authService = authService ??
+        PlayGamesAuthService(
+          storageService: storageService,
+          backend: authBackend,
+        );
+    _service = service ??
+        LeaderboardService(
+          storageService: storageService,
+          authService: _authService,
+          backend: leaderboardBackend,
+        );
+  }
 
-  final LeaderboardService _service;
+  late final PlayGamesAuthService _authService;
+  late final LeaderboardService _service;
 
   final Rx<LeaderboardPlayerProfile> profile = const LeaderboardPlayerProfile(
     playerId: '',
     displayName: '',
   ).obs;
 
+  final RxBool isSignedIn = false.obs;
   final Rx<LeaderboardTimeSpan> selectedTimeSpan =
       LeaderboardTimeSpan.allTime.obs;
   final Rx<LeaderboardLoadStatus> loadStatus =
@@ -38,12 +52,15 @@ class LeaderboardController extends GetxController {
   final RxBool isSigningIn = false.obs;
   final RxBool isSubmittingScore = false.obs;
   final RxBool isLeaderboardOpen = false.obs;
-  final RxBool needsOneTimeNamePrompt = false.obs;
   final RxInt pendingOfflineScore = 0.obs;
   final RxInt submittedBestScore = 0.obs;
 
   bool _initialized = false;
   Future<void>? _initInFlight;
+
+  int get _currentLocalBest => Get.isRegistered<SettingsController>()
+      ? Get.find<SettingsController>().bestScore.value
+      : 0;
 
   Future<void> initializeOnLaunch() {
     if (_initialized) return Future.value();
@@ -52,10 +69,10 @@ class LeaderboardController extends GetxController {
 
   Future<void> _runInit() async {
     try {
-      await _syncIdentity(interactiveSignIn: false);
-      pendingOfflineScore.value = _service.pendingScore;
-      submittedBestScore.value = _service.submittedBestScore;
-      await _service.flushPendingScore();
+      await _syncSilentIdentity();
+      if (isSignedIn.value) {
+        await _service.syncBestEligibleScore(localBestScore: _currentLocalBest);
+      }
       pendingOfflineScore.value = _service.pendingScore;
       submittedBestScore.value = _service.submittedBestScore;
       _initialized = true;
@@ -65,73 +82,97 @@ class LeaderboardController extends GetxController {
     }
   }
 
-  Future<bool> signInWithPlayGames() async {
-    if (isSigningIn.value) return profile.value.isAuthenticated;
+  Future<bool> signInWithPlayGames({int? localBestScore}) async {
+    if (isSigningIn.value) return isSignedIn.value;
     isSigningIn.value = true;
+    errorMessage.value = '';
     try {
-      await _syncIdentity(interactiveSignIn: true);
-      if (profile.value.isAuthenticated) {
-        needsOneTimeNamePrompt.value = false;
-        await _service.flushPendingScore();
+      final (nextProfile, switched, _) = await _authService.signIn();
+      profile.value = nextProfile;
+      isSignedIn.value = nextProfile.isAuthenticated;
+
+      if (switched) {
+        await _service.resetAccountScopedSubmissionCache();
+        entries.clear();
+        myPositionEntry.value = null;
+      }
+
+      if (nextProfile.isAuthenticated) {
+        final eligibleBest = localBestScore ?? _currentLocalBest;
+        await _service.syncBestEligibleScore(localBestScore: eligibleBest);
         pendingOfflineScore.value = _service.pendingScore;
         submittedBestScore.value = _service.submittedBestScore;
-        if (isLeaderboardOpen.value) {
-          await loadLeaderboard(forceReload: true);
-        }
+        await loadLeaderboard(forceReload: true);
+      } else {
+        errorMessage.value = _authService.lastAuthError ??
+            'Google Play Games sign-in was unsuccessful.';
+        entries.clear();
+        myPositionEntry.value = null;
+        loadStatus.value = errorMessage.value.toLowerCase().contains('offline')
+            ? LeaderboardLoadStatus.offline
+            : LeaderboardLoadStatus.error;
+        pendingOfflineScore.value = _service.pendingScore;
+        submittedBestScore.value = _service.submittedBestScore;
       }
-      return profile.value.isAuthenticated;
+      return nextProfile.isAuthenticated;
     } finally {
       isSigningIn.value = false;
     }
   }
 
-  Future<void> saveFallbackDisplayName(String name) async {
-    final cleaned = await _service.saveLocalDisplayName(name);
-    profile.value = profile.value.copyWith(
-      displayName: cleaned,
-      isLocalFallbackName: true,
+  /// Opens the official Google Play Games leaderboard UI when signed in,
+  /// returning [LeaderboardOpenOutcome.unauthenticated] if the player is guest.
+  Future<LeaderboardOpenResult> openOfficialLeaderboard({
+    LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
+    int? localBestScore,
+  }) async {
+    errorMessage.value = '';
+    final best = localBestScore ?? _currentLocalBest;
+    await _syncSilentIdentity();
+    if (!isSignedIn.value) {
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.unauthenticated,
+        errorMessage: 'Sign in with Google Play Games to view the leaderboard.',
+      );
+    }
+
+    final result = await _service.openOfficialLeaderboard(
+      timeSpan: timeSpan,
+      localBestScore: best,
     );
-    needsOneTimeNamePrompt.value = false;
-  }
-
-  Future<void> _syncIdentity({required bool interactiveSignIn}) async {
-    final (nextProfile, switched, needsPrompt) =
-        await _service.initializeOrRefreshIdentity(
-      interactiveSignIn: interactiveSignIn,
-    );
-
-    profile.value = nextProfile;
-    if (switched) {
-      myPositionEntry.value = null;
-      entries.clear();
-      pendingOfflineScore.value = _service.pendingScore;
-      submittedBestScore.value = _service.submittedBestScore;
-    }
-
-    if (needsPrompt && !needsOneTimeNamePrompt.value) {
-      needsOneTimeNamePrompt.value = true;
-    } else if (nextProfile.isAuthenticated && nextProfile.hasValidName) {
-      needsOneTimeNamePrompt.value = false;
-    }
-
-    if (switched && isLeaderboardOpen.value && nextProfile.isAuthenticated) {
-      await loadLeaderboard(forceReload: true);
-    }
-  }
-
-  /// Handles foreground returns: detects account switches and retries pending scores.
-  Future<void> onAppForegrounded() async {
-    await _syncIdentity(interactiveSignIn: false);
-    final flushed = await _service.flushPendingScore();
     pendingOfflineScore.value = _service.pendingScore;
     submittedBestScore.value = _service.submittedBestScore;
-    if (isLeaderboardOpen.value &&
-        (flushed || loadStatus.value == LeaderboardLoadStatus.offline)) {
-      await loadLeaderboard(forceReload: flushed);
+    if (!result.isOpened && (result.errorMessage ?? '').isNotEmpty) {
+      errorMessage.value = result.errorMessage!;
     }
+    return result;
   }
 
-  /// Submits completed match score cleanly and refreshes leaderboard when online.
+  Future<void> _syncSilentIdentity() async {
+    final (nextProfile, switched, _) =
+        await _authService.checkSilentAuthStatus();
+    profile.value = nextProfile;
+    isSignedIn.value = nextProfile.isAuthenticated;
+    if (switched) {
+      await _service.resetAccountScopedSubmissionCache();
+      myPositionEntry.value = null;
+      entries.clear();
+    }
+    pendingOfflineScore.value = _service.pendingScore;
+    submittedBestScore.value = _service.submittedBestScore;
+  }
+
+  /// Handles foreground lifecycle returns: syncs auth switches & retries pending scores.
+  Future<void> onAppForegrounded() async {
+    await _syncSilentIdentity();
+    if (isSignedIn.value) {
+      await _service.flushPendingScore();
+    }
+    pendingOfflineScore.value = _service.pendingScore;
+    submittedBestScore.value = _service.submittedBestScore;
+  }
+
+  /// Submits completed Game Over score (never called continuously mid-flight).
   Future<ScoreSubmissionResult> submitScoreAfterGame(int score) async {
     if (score <= 0) {
       return const ScoreSubmissionResult(
@@ -164,30 +205,56 @@ class LeaderboardController extends GetxController {
 
   Future<void> retryAndRefresh() => loadLeaderboard(forceReload: true);
 
+  /// Signs out from the Play Games session inside SkyRush cleanly,
+  /// preserving local player name and local best score.
+  Future<void> signOutFromPlayGames() async {
+    await _authService.signOut();
+    await _service.resetAccountScopedSubmissionCache();
+    isSignedIn.value = false;
+    profile.value = _authService.currentProfile ??
+        const LeaderboardPlayerProfile(
+          playerId: '',
+          displayName: '',
+          avatarBytes: null,
+          isAuthenticated: false,
+          isConfigured: true,
+          hasPlatformChannel: true,
+          isLocalFallbackName: false,
+        );
+    entries.clear();
+    myPositionEntry.value = null;
+    pendingOfflineScore.value = 0;
+    submittedBestScore.value = 0;
+    errorMessage.value = '';
+    loadStatus.value = LeaderboardLoadStatus.unauthenticated;
+  }
+
   Future<void> loadLeaderboard({bool forceReload = false}) async {
     if (isLoading.value) return;
     isLoading.value = true;
     errorMessage.value = '';
 
-    // Show loading spinner immediately when list isn't yet populated.
-    if (entries.isEmpty || forceReload) {
-      loadStatus.value = LeaderboardLoadStatus.loading;
-    }
+    loadStatus.value = LeaderboardLoadStatus.loading;
 
     try {
+      await _syncSilentIdentity();
+      if (!isSignedIn.value) {
+        entries.clear();
+        myPositionEntry.value = null;
+        loadStatus.value = LeaderboardLoadStatus.unauthenticated;
+        return;
+      }
+
+      await _service.syncBestEligibleScore(localBestScore: _currentLocalBest);
+
       final res = await _service.loadGlobalLeaderboard(
         timeSpan: selectedTimeSpan.value,
-        limit: 100,
+        limit: 10,
         forceReload: forceReload,
       );
 
       pendingOfflineScore.value = _service.pendingScore;
       submittedBestScore.value = _service.submittedBestScore;
-
-      if (res.currentPlayer != null) {
-        profile.value = res.currentPlayer!;
-        needsOneTimeNamePrompt.value = false;
-      }
 
       if (res.status == LeaderboardLoadStatus.loaded) {
         entries.assignAll(res.entries);

@@ -59,7 +59,10 @@ class _SplashScreenState extends State<SplashScreen>
     ]);
 
     if (!mounted) return;
-    Get.offNamed(AppRoutes.home);
+    final setupDone = Get.isRegistered<SettingsController>()
+        ? Get.find<SettingsController>().hasCompletedPlayerSetup.value
+        : true;
+    Get.offNamed(setupDone ? AppRoutes.home : AppRoutes.playerSetup);
   }
 
   @override

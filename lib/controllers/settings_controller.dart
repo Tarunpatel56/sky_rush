@@ -28,6 +28,10 @@ class SettingsController extends GetxController {
   final RxBool soundEnabled = true.obs;
   final RxBool musicEnabled = true.obs;
   final RxBool vibrationEnabled = true.obs;
+  final RxBool dynamicDayNightEnabled = true.obs;
+  final RxBool weatherEffectsEnabled = true.obs;
+  final RxString localPlayerName = ''.obs;
+  final RxBool hasCompletedPlayerSetup = false.obs;
   final RxInt bestScore = 0.obs;
   final RxInt totalGamesPlayed = 0.obs;
 
@@ -35,6 +39,53 @@ class SettingsController extends GetxController {
   Future<void>? _initInFlight;
 
   AudioManager get audioManager => _audio;
+
+  /// Saves the player's local device nickname (strictly separate from the
+  /// official Google Play Games gamer profile name).
+  Future<bool> saveLocalPlayerName(
+    String rawName, {
+    bool markSetupCompleted = true,
+  }) async {
+    final cleaned = rawName.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.isEmpty) {
+      return false;
+    }
+    final bounded =
+        cleaned.length > 20 ? cleaned.substring(0, 20).trim() : cleaned;
+    localPlayerName.value = bounded;
+    await _storage.setPlayerDisplayName(bounded);
+    if (markSetupCompleted && !hasCompletedPlayerSetup.value) {
+      hasCompletedPlayerSetup.value = true;
+      await _storage.setNameSetupCompleted(true);
+    }
+    return true;
+  }
+
+  /// Marks first-launch player setup done so guest players can enter freely.
+  Future<void> skipPlayerNameSetupAsGuest() async {
+    if (localPlayerName.value.trim().isEmpty) {
+      localPlayerName.value = 'Guest Pilot';
+      await _storage.setPlayerDisplayName(localPlayerName.value);
+    }
+    hasCompletedPlayerSetup.value = true;
+    await _storage.setNameSetupCompleted(true);
+  }
+
+  /// Enables or disables dynamic day/night sky cycles during gameplay.
+  Future<void> toggleDynamicDayNight([bool? value]) async {
+    final next = value ?? !dynamicDayNightEnabled.value;
+    if (dynamicDayNightEnabled.value == next) return;
+    dynamicDayNightEnabled.value = next;
+    await _storage.setDynamicDayNightEnabled(next);
+  }
+
+  /// Enables or disables atmospheric weather particle effects during gameplay.
+  Future<void> toggleWeatherEffects([bool? value]) async {
+    final next = value ?? !weatherEffectsEnabled.value;
+    if (weatherEffectsEnabled.value == next) return;
+    weatherEffectsEnabled.value = next;
+    await _storage.setWeatherEffectsEnabled(next);
+  }
 
   /// Loads preferences, initializes audio, economy, skins, ads, IAP, and missions.
   Future<void> initialize() {
@@ -49,6 +100,10 @@ class SettingsController extends GetxController {
     soundEnabled.value = _storage.getSoundEnabled();
     musicEnabled.value = _storage.getMusicEnabled();
     vibrationEnabled.value = _storage.getVibrationEnabled();
+    dynamicDayNightEnabled.value = _storage.getDynamicDayNightEnabled();
+    weatherEffectsEnabled.value = _storage.getWeatherEffectsEnabled();
+    localPlayerName.value = _storage.getPlayerDisplayName();
+    hasCompletedPlayerSetup.value = _storage.getNameSetupCompleted();
     bestScore.value = _storage.getBestScore();
     totalGamesPlayed.value = _storage.getTotalGamesPlayed();
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:sky_rush/app/routes.dart';
 import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/theme/app_colors.dart';
@@ -57,12 +58,58 @@ class SettingsScreen extends StatelessWidget {
                       constraints: const BoxConstraints(maxWidth: 440),
                       child: Column(
                         children: [
+                          // Pilot Profile & Global Leaderboard entry
+                          _CartoonCard(
+                            child: Obx(
+                              () => Column(
+                                children: [
+                                  _ActionRow(
+                                    key: const Key('edit_player_name_button'),
+                                    icon: Icons.badge_rounded,
+                                    iconColor: AppColors.skyBlue,
+                                    title: 'Player Name',
+                                    subtitle:
+                                        '${settings.localPlayerName.value.isNotEmpty ? settings.localPlayerName.value : 'Pilot'} • Tap to edit',
+                                    onTap: () {
+                                      settings.playButtonFeedback();
+                                      _showEditPlayerNameDialog(
+                                        context,
+                                        settings,
+                                      );
+                                    },
+                                  ),
+                                  const Divider(
+                                    color: AppColors.cardWarmBorder,
+                                    height: 22,
+                                  ),
+                                  _ActionRow(
+                                    key: const Key(
+                                      'settings_leaderboard_button',
+                                    ),
+                                    icon: Icons.leaderboard_rounded,
+                                    iconColor: AppColors.goldenOrange,
+                                    title: 'Global Leaderboard',
+                                    subtitle:
+                                        'View rankings & Google Play Games sign-in',
+                                    onTap: () {
+                                      settings.playButtonFeedback();
+                                      Get.toNamed<void>(AppRoutes.leaderboard);
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 16),
+
                           // Audio & Haptics card
                           _CartoonCard(
                             child: Obx(
                               () => Column(
                                 children: [
                                   _ToggleRow(
+                                    switchKey: const Key('toggle_sound_effects'),
                                     icon: Icons.volume_up_rounded,
                                     iconColor: AppColors.mintGreen,
                                     title: 'Sound Effects',
@@ -75,6 +122,7 @@ class SettingsScreen extends StatelessWidget {
                                     height: 24,
                                   ),
                                   _ToggleRow(
+                                    switchKey: const Key('toggle_music'),
                                     icon: Icons.music_note_rounded,
                                     iconColor: AppColors.skyBlue,
                                     title: 'Background Music',
@@ -87,12 +135,57 @@ class SettingsScreen extends StatelessWidget {
                                     height: 24,
                                   ),
                                   _ToggleRow(
+                                    switchKey: const Key('toggle_vibration'),
                                     icon: Icons.vibration_rounded,
                                     iconColor: AppColors.goldenOrange,
                                     title: 'Vibration',
                                     subtitle: 'Tactile feedback on flaps & hits',
                                     value: settings.vibrationEnabled.value,
                                     onChanged: (v) => settings.toggleVibration(v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          // Dynamic Day/Night & Weather environment controls
+                          _CartoonCard(
+                            child: Obx(
+                              () => Column(
+                                children: [
+                                  _ToggleRow(
+                                    switchKey: const Key(
+                                      'toggle_dynamic_day_night',
+                                    ),
+                                    icon: Icons.wb_sunny_rounded,
+                                    iconColor: AppColors.goldenOrange,
+                                    title: 'Dynamic Day/Night',
+                                    subtitle:
+                                        'Cycle morning, day, sunset & night sky',
+                                    value:
+                                        settings.dynamicDayNightEnabled.value,
+                                    onChanged: (v) =>
+                                        settings.toggleDynamicDayNight(v),
+                                  ),
+                                  const Divider(
+                                    color: AppColors.cardWarmBorder,
+                                    height: 24,
+                                  ),
+                                  _ToggleRow(
+                                    switchKey: const Key(
+                                      'toggle_weather_effects',
+                                    ),
+                                    icon: Icons.cloud_rounded,
+                                    iconColor: AppColors.royalBlue,
+                                    title: 'Weather Effects',
+                                    subtitle:
+                                        'Soft clouds, rain, lightning & light snow',
+                                    value:
+                                        settings.weatherEffectsEnabled.value,
+                                    onChanged: (v) =>
+                                        settings.toggleWeatherEffects(v),
                                   ),
                                 ],
                               ),
@@ -176,6 +269,16 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  void _showEditPlayerNameDialog(
+    BuildContext context,
+    SettingsController settings,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => _EditPlayerNameDialog(settings: settings),
     );
   }
 
@@ -263,6 +366,117 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
+class _EditPlayerNameDialog extends StatefulWidget {
+  const _EditPlayerNameDialog({required this.settings});
+
+  final SettingsController settings;
+
+  @override
+  State<_EditPlayerNameDialog> createState() => _EditPlayerNameDialogState();
+}
+
+class _EditPlayerNameDialogState extends State<_EditPlayerNameDialog> {
+  late final TextEditingController _controller;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    final current = widget.settings.localPlayerName.value;
+    _controller = TextEditingController(
+      text: current == 'Guest Pilot' ? '' : current,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final trimmed = _controller.text.trim();
+    if (trimmed.length < 2) {
+      setState(() {
+        _errorText = 'Enter at least 2 characters.';
+      });
+      return;
+    }
+    final ok = await widget.settings.saveLocalPlayerName(trimmed);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() {
+        _errorText = 'Please enter a valid name.';
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.cardCream,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: AppColors.inkOutline, width: 3),
+      ),
+      title: const Text('Edit Player Name', style: AppTextStyles.heading),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('edit_name_dialog_input'),
+            controller: _controller,
+            maxLength: 20,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _save(),
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+            style: AppTextStyles.titleMedium,
+            decoration: InputDecoration(
+              hintText: 'Enter Your Name',
+              counterText: '',
+              filled: true,
+              fillColor: Colors.white,
+              errorText: _errorText,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'CANCEL',
+            style: AppTextStyles.body.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+        CustomButton(
+          key: const Key('edit_name_dialog_save'),
+          label: 'SAVE',
+          height: 44,
+          fontSize: 16,
+          color: AppColors.mintGreen,
+          shadowColor: AppColors.emeraldDark,
+          onPressed: _save,
+        ),
+      ],
+    );
+  }
+}
+
 class _CartoonCard extends StatelessWidget {
   const _CartoonCard({required this.child});
 
@@ -292,6 +506,7 @@ class _CartoonCard extends StatelessWidget {
 
 class _ToggleRow extends StatelessWidget {
   const _ToggleRow({
+    this.switchKey,
     required this.icon,
     required this.iconColor,
     required this.title,
@@ -300,6 +515,7 @@ class _ToggleRow extends StatelessWidget {
     required this.onChanged,
   });
 
+  final Key? switchKey;
   final IconData icon;
   final Color iconColor;
   final String title;
@@ -335,6 +551,7 @@ class _ToggleRow extends StatelessWidget {
           ),
         ),
         Switch.adaptive(
+          key: switchKey,
           value: value,
           activeTrackColor: AppColors.mintGreen,
           activeThumbColor: Colors.white,
@@ -347,6 +564,7 @@ class _ToggleRow extends StatelessWidget {
 
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
+    super.key,
     required this.icon,
     required this.iconColor,
     required this.title,

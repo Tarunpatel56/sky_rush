@@ -3,6 +3,7 @@ class AppRoutes {
   AppRoutes._();
 
   static const String splash = '/';
+  static const String playerSetup = '/player-setup';
   static const String home = '/home';
   static const String gameplay = '/gameplay';
   static const String birdShop = '/bird-shop';

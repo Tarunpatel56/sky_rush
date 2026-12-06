@@ -1,93 +1,46 @@
-# Google Play Games Services Setup Guide — Sky Rush
+# Google Play Games Services v2 Setup Guide — Sky Rush
 
+**Game Name:** `SkyRush`  
 **Package Name:** `com.skyrush.sky_rush`  
-**Developer Account:** FLUTRO Technologies  
-**Android Bridge:** [PlayGamesBridge.kt](file:///d:/game/android/app/src/main/kotlin/com/skyrush/sky_rush/PlayGamesBridge.kt) (`com.google.android.gms:play-services-games-v2:20.1.2`)  
+**Google Play Games Project ID:** `473559285315`  
+**Leaderboard Name:** `SkyRush Global`  
+**Leaderboard ID:** `Cgklw_zUkuQNEAIQAQ`  
+**Flutter Plugin:** `games_services: ^5.4.2` (`com.google.android.gms:play-services-games-v2:21.0.0`)  
 **Resource Config File:** [games_ids.xml](file:///d:/game/android/app/src/main/res/values/games_ids.xml)
 
 ---
 
-## Step 1: Create a Google Play Games Services Project
+## Configured Files in Project
 
-1. Open [Google Play Console](https://play.google.com/console) and select **Sky Rush (`com.skyrush.sky_rush`)**.
-2. In the left navigation bar, go to **Grow -> Play Games Services -> Setup and management -> Configuration**.
-3. Choose **No, my game doesn't use Google APIs** *(recommended if starting fresh — Play Console creates the linked Google Cloud OAuth project automatically)* or select your existing Google Cloud Project.
-4. Click **Create** to generate your **Play Games Services Project**.
-5. Copy the numeric **Project ID** *(for example: `123456789012`)* shown under **Properties** / **Project ID**.
-
----
-
-## Step 2: Link Android Application & SHA-1 Signing Fingerprints
-
-You must authorize **BOTH** your **Debug SHA-1** *(for local USB debugging)* AND your **Upload / Play App Signing Release SHA-1** *(for Internal Testing & Production)*:
-
-1. Obtain your local certificates' SHA-1 fingerprints:
-   - **Debug SHA-1:**
-     ```powershell
-     keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -alias androiddebugkey -storepass android -keypass android
-     ```
-   - **Release Upload Keystore SHA-1** *(alias `skyrush`, path from `android/key.properties`)*:
-     ```powershell
-     keytool -list -v -keystore "<PATH_FROM_key.properties>" -alias skyrush
-     ```
-   - **Google Play App Signing Key Certificate SHA-1:** Copy directly from **Google Play Console -> Test and release -> Setup -> App signing -> App signing key certificate -> SHA-1**! *(Crucial for users downloading from Play Store Internal Testing / Production!)*
-2. Inside **Play Console -> Play Games Services -> Setup and management -> Configuration**:
-   - Under **Credentials**, click **Add credential**.
-   - Select **Android**, confirm package name **`com.skyrush.sky_rush`**, select/create the OAuth 2.0 client ID for your **Release / Play App Signing SHA-1**, and repeat to add a credential for your **Debug SHA-1**.
-   - Save changes cleanly.
+- [games_ids.xml](file:///d:/game/android/app/src/main/res/values/games_ids.xml): `play_games_app_id = 473559285315`, `leaderboard_global_all_time_id = Cgklw_zUkuQNEAIQAQ`.
+- [AndroidManifest.xml](file:///d:/game/android/app/src/main/AndroidManifest.xml): Declares `<meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/play_games_app_id" />`.
+- [app_constants.dart](file:///d:/game/lib/core/constants/app_constants.dart): Stores `playGamesProjectId` (`473559285315`) and `playGamesGlobalLeaderboardId` (`Cgklw_zUkuQNEAIQAQ`).
+- Auth Service: [play_games_auth_service.dart](file:///d:/game/lib/services/play_games_auth_service.dart)
+- Leaderboard Service: [leaderboard_service.dart](file:///d:/game/lib/services/leaderboard_service.dart)
 
 ---
 
-## Step 3: Create the Global Leaderboard in Play Console
+## Play Console Verification & Signing Setup
 
-1. Go to **Grow -> Play Games Services -> Setup and management -> Leaderboards**.
-2. Click **Create leaderboard**.
-3. Configure exact Sky Rush leaderboard fields:
-   - **Name:** `Sky Rush Global High Scores` *(or `Global High Scores`)*
-   - **Score formatting:** `Numeric` (`0` decimal places)
-   - **Ordering:** **Larger is better** *(CRITICAL — ensures highest score always ranks `#1` and GPGS never overwrites higher scores with lower scores)*
-   - **Limits (Min / Max):** Optional *(leave blank or Min `0`)*
-4. Click **Save**.
-5. Copy the generated **Leaderboard ID** *(looks like `CgkI...`)*.
-
-> **Single Leaderboard vs Separate Time Spans:**  
-> A **single Google Play Games Leaderboard ID** natively maintains **Daily**, **Weekly**, and **All-Time** rankings simultaneously (`TIME_SPAN_DAILY`, `TIME_SPAN_WEEKLY`, `TIME_SPAN_ALL_TIME`). You only need one ID (`leaderboard_global_all_time_id`), while [games_ids.xml](file:///d:/game/android/app/src/main/res/values/games_ids.xml) also allows optional separate `leaderboard_global_weekly_id` and `leaderboard_global_daily_id` values if desired.
-
----
-
-## Step 4: Configure Resource IDs in the Android Project
-
-Edit [games_ids.xml](file:///d:/game/android/app/src/main/res/values/games_ids.xml):
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="play_games_app_id" translatable="false">YOUR_NUMERIC_PROJECT_ID</string>
-    <string name="leaderboard_global_all_time_id" translatable="false">YOUR_LEADERBOARD_ID</string>
-    <string name="leaderboard_global_weekly_id" translatable="false"></string>
-    <string name="leaderboard_global_daily_id" translatable="false"></string>
-</resources>
-```
-
-Note: [AndroidManifest.xml](file:///d:/game/android/app/src/main/AndroidManifest.xml) already binds `com.google.android.gms.games.APP_ID` to `@string/play_games_app_id` and safely skips initialization when placeholders are unconfigured so unconfigured local builds never crash.
+1. Open [Google Play Console](https://play.google.com/console) -> **Sky Rush (`com.skyrush.sky_rush`)**.
+2. Go to **Grow -> Play Games Services -> Setup and management -> Configuration**:
+   - Confirm Project ID is **`473559285315`**.
+   - Under **Credentials**, verify **both**:
+     - Your **Google Play App Signing Key Certificate SHA-1** *(copy from Test and release -> Setup -> App signing)* for Play Store Internal/Production installs.
+     - Your local **Debug SHA-1** / **Upload Keystore SHA-1** for local USB APK testing.
+3. Go to **Grow -> Play Games Services -> Setup and management -> Leaderboards**:
+   - Confirm **SkyRush Global (`Cgklw_zUkuQNEAIQAQ`)** is **Numeric (`0` decimals)** and **Larger is better**.
+4. Go to **Grow -> Play Games Services -> Setup and management -> Testers**:
+   - Add all test Google accounts and enable Internal / Closed Testing release tracks.
+5. Go to **Grow -> Play Games Services -> Setup and management -> Publishing**:
+   - Publish Play Games Services changes when ready for testers / public users.
 
 ---
 
-## Step 5: Configure Authorized Testers & Publish Play Games Services
+## Real-Device Test Checklist
 
-1. Go to **Grow -> Play Games Services -> Setup and management -> Testers**.
-2. Add your test Google accounts *(including all Internal Testing Gmail accounts)* under the **Testers** tab, and enable **Release tracks** (Internal testing / Closed testing) under **Release tracks** tab.
-3. Go to **Grow -> Play Games Services -> Setup and management -> Publishing**:
-   - Review all checklist items (`Game details`, `Configuration & OAuth SHA-1`, `Leaderboard`).
-   - Click **Publish** to activate Play Games Services *(before publishing Play Games Services, only added test accounts can test; after publishing your Play Games configuration AND publishing your app, all Google Play users can use the leaderboard)*.
-
----
-
-## Step 6: Verification Checklist on Real Android Device
-
-Before releasing publicly, install the configured build via Google Play Internal Testing (or signed APK matching linked SHA-1) on a physical Android phone with Google Play Games app installed and verify:
-- Automatic sign-in prompt & profile name + avatar retrieval (zero unnecessary name input prompt).
-- Playing and scoring -> auto-submission upon Game Over -> refreshing `GLOBAL LEADERBOARD`.
-- Switching Daily / Weekly / All Time filters cleanly.
-- Account switching between two authorized Play Games tester accounts updates player identity, `"YOU"` row, and `MY POSITION`.
-- Turning off Wi-Fi/Mobile Data during Game Over queues pending high score cleanly without overwriting higher scores and syncs once back online.
+Install on a physical Android device with the **Google Play Games** app installed:
+- Launch cleanly as a **Guest** (no forced sign-in), play, crash, and confirm local `bestScore` saves.
+- Tap **LEADERBOARD** on Home or **SIGN IN WITH GOOGLE PLAY GAMES** on Game Over -> confirm Play Games v2 sign-in succeeds and loads your Play Games profile.
+- Confirm your best score submits once after Game Over and tapping **LEADERBOARD** opens the official Google Play Games **SkyRush Global** leaderboard UI.
+- Verify offline Game Over preserves your local score and queues/submits after reconnecting.

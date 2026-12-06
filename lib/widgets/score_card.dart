@@ -14,6 +14,7 @@ class ScoreCard extends StatefulWidget {
     required this.isNewRecord,
     this.runCoins = 0,
     this.walletBalance = 0,
+    this.onBestScoreTap,
   });
 
   final int score;
@@ -21,6 +22,7 @@ class ScoreCard extends StatefulWidget {
   final bool isNewRecord;
   final int runCoins;
   final int walletBalance;
+  final VoidCallback? onBestScoreTap;
 
   @override
   State<ScoreCard> createState() => _ScoreCardState();
@@ -205,52 +207,67 @@ class _ScoreCardState extends State<ScoreCard>
                         },
                       ),
                       const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (widget.isNewRecord)
-                            ScaleTransition(
-                              scale: Tween<double>(begin: 0.94, end: 1.08)
-                                  .animate(
-                                CurvedAnimation(
-                                  parent: _badgeController,
-                                  curve: Curves.easeInOut,
-                                ),
-                              ),
-                              child: Container(
-                                margin: const EdgeInsets.only(right: 6),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.coralRed,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: AppColors.inkOutline,
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: const Text(
-                                  'NEW!',
-                                  style: TextStyle(
-                                    fontFamily: AppTextStyles.fontFamily,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onBestScoreTap,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (widget.isNewRecord)
+                                    ScaleTransition(
+                                      scale: Tween<double>(begin: 0.94, end: 1.08)
+                                          .animate(
+                                        CurvedAnimation(
+                                          parent: _badgeController,
+                                          curve: Curves.easeInOut,
+                                        ),
+                                      ),
+                                      child: Container(
+                                        margin: const EdgeInsets.only(right: 6),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.coralRed,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: AppColors.inkOutline,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'NEW!',
+                                          style: TextStyle(
+                                            fontFamily: AppTextStyles.fontFamily,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  const Text('BEST', style: AppTextStyles.statLabel),
+                                ],
                               ),
                             ),
-                          const Text('BEST', style: AppTextStyles.statLabel),
-                        ],
-                      ),
-                      Text(
-                        '${widget.bestScore}',
-                        style: AppTextStyles.statNumber.copyWith(
-                          color: widget.isNewRecord
-                              ? AppColors.goldenOrange
-                              : AppColors.textDark,
+                            Text(
+                              '${widget.bestScore}',
+                              style: AppTextStyles.statNumber.copyWith(
+                                color: widget.isNewRecord
+                                    ? AppColors.goldenOrange
+                                    : AppColors.textDark,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -301,9 +318,12 @@ class _CoinSummaryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
         Image.asset(
           AssetPaths.coinFull,
           width: 20,
@@ -328,18 +348,19 @@ class _CoinSummaryTile extends StatelessWidget {
                 color: AppColors.textMuted,
               ),
             ),
-            Text(
-              value,
-              style: const TextStyle(
-                fontFamily: AppTextStyles.fontFamily,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textDark,
+              Text(
+                value,
+                style: const TextStyle(
+                  fontFamily: AppTextStyles.fontFamily,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textDark,
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

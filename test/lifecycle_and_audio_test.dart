@@ -149,6 +149,7 @@ void main() {
     bool musicEnabled = true,
   }) async {
     SharedPreferences.setMockInitialValues({
+      'sky_rush_name_setup_done_v1': true,
       'sky_rush_sound_enabled': soundEnabled,
       'sky_rush_music_enabled': musicEnabled,
     });

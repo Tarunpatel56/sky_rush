@@ -1,129 +1,152 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:games_services/games_services.dart' as gs;
+import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/data/models/leaderboard_models.dart';
+import 'package:sky_rush/services/play_games_auth_service.dart';
 
-/// Pluggable backend wrapping Android Play Games Services v2 and test doubles.
-abstract class PlayGamesBackend {
-  Future<PlayGamesAuthResult> checkAuthStatus();
-  Future<PlayGamesAuthResult> signIn();
+/// Pluggable backend wrapping `games_services` v2 leaderboard calls and mocks.
+abstract class PlayGamesLeaderboardBackend {
   Future<ScoreSubmissionResult> submitScore({
+    required String leaderboardId,
     required int score,
+  });
+
+  Future<LeaderboardOpenResult> showLeaderboard({
+    required String leaderboardId,
     LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
   });
+
   Future<LeaderboardFetchResult> loadLeaderboard({
+    required String leaderboardId,
     required LeaderboardTimeSpan timeSpan,
     int limit = 100,
     bool forceReload = false,
   });
 }
 
-/// Real Android MethodChannel backend talking to `PlayGamesBridge.kt`.
-class MethodChannelPlayGamesBackend implements PlayGamesBackend {
-  static const MethodChannel _channel =
-      MethodChannel('com.skyrush.sky_rush/play_games');
+/// Official `games_services` Play Games Services v2 leaderboard adapter.
+class GamesServicesLeaderboardBackend implements PlayGamesLeaderboardBackend {
+  const GamesServicesLeaderboardBackend();
+
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
-  Future<PlayGamesAuthResult> checkAuthStatus() => _invokeAuth('checkAuthStatus');
-
-  @override
-  Future<PlayGamesAuthResult> signIn() => _invokeAuth('signIn');
-
-  Future<PlayGamesAuthResult> _invokeAuth(String method) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return const PlayGamesAuthResult(
+  Future<ScoreSubmissionResult> submitScore({
+    required String leaderboardId,
+    required int score,
+  }) async {
+    if (!_isAndroid) {
+      return const ScoreSubmissionResult(
+        submitted: false,
         configured: false,
-        isAuthenticated: false,
         hasPlatformChannel: false,
-        errorCode: 'unsupported_platform',
       );
     }
+
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(method);
-      if (raw == null) {
-        return const PlayGamesAuthResult(
-          configured: false,
-          isAuthenticated: false,
-          hasPlatformChannel: false,
-        );
-      }
-      return PlayGamesAuthResult(
-        configured: raw['configured'] == true,
-        isAuthenticated: raw['isAuthenticated'] == true,
-        hasPlatformChannel: true,
-        hasNetwork: raw['hasNetwork'] != false,
-        cancelled: raw['cancelled'] == true,
-        playerId: (raw['playerId'] ?? '').toString(),
-        displayName: (raw['displayName'] ?? '').toString(),
-        avatarBytes: _decodeAvatar(raw['avatarBase64']),
-        errorCode: raw['errorCode']?.toString(),
-        errorMessage: raw['errorMessage']?.toString(),
+      await gs.Leaderboards.submitScore(
+        score: gs.Score(
+          androidLeaderboardID: leaderboardId,
+          value: score,
+        ),
+      );
+      return ScoreSubmissionResult(
+        submitted: true,
+        configured: true,
+        rawScore: score,
+        formattedScore: formatScore(score),
       );
     } on MissingPluginException {
-      return const PlayGamesAuthResult(
+      return const ScoreSubmissionResult(
+        submitted: false,
         configured: false,
-        isAuthenticated: false,
         hasPlatformChannel: false,
       );
-    } catch (e) {
-      return PlayGamesAuthResult(
+    } on PlatformException catch (e) {
+      final code = e.code.toLowerCase();
+      final msg = (e.message ?? '').toLowerCase();
+      final unauth = code.contains('not_authenticated') ||
+          code.contains('failed_to_authenticate');
+      final offline = msg.contains('network') ||
+          msg.contains('offline') ||
+          msg.contains('internet') ||
+          msg.contains('timeout');
+      return ScoreSubmissionResult(
+        submitted: false,
         configured: true,
-        isAuthenticated: false,
+        offline: offline,
+        unauthenticated: unauth,
+        errorCode: e.code,
+        errorMessage: e.message,
+      );
+    } catch (e) {
+      return ScoreSubmissionResult(
+        submitted: false,
         errorMessage: e.toString(),
       );
     }
   }
 
   @override
-  Future<ScoreSubmissionResult> submitScore({
-    required int score,
+  Future<LeaderboardOpenResult> showLeaderboard({
+    required String leaderboardId,
     LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      return const ScoreSubmissionResult(
-        submitted: false,
-        configured: false,
-        hasPlatformChannel: false,
+    if (!_isAndroid) {
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.notConfigured,
+        errorMessage: 'Google Play Games is only supported on Android.',
       );
     }
+
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(
-        'submitScore',
-        <String, Object>{
-          'score': score,
-          'timeSpan': timeSpan.wireValue,
-        },
+      await gs.Leaderboards.showLeaderboards(
+        androidLeaderboardID: leaderboardId,
+        timeScope: _mapTimeScope(timeSpan),
+        playerScope: gs.PlayerScope.global,
       );
-      if (raw == null) {
-        return const ScoreSubmissionResult(
-          submitted: false,
-          hasPlatformChannel: false,
-        );
-      }
-      return ScoreSubmissionResult(
-        submitted: raw['submitted'] == true,
-        configured: raw['configured'] != false,
-        offline: raw['offline'] == true,
-        unauthenticated: raw['unauthenticated'] == true,
-        rawScore: (raw['rawScore'] as num?)?.toInt() ?? score,
-        formattedScore: (raw['formattedScore'] ?? score.toString()).toString(),
-        isNewBest: raw['isNewBest'] == true,
-        errorCode: raw['errorCode']?.toString(),
-        errorMessage: raw['errorMessage']?.toString(),
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.opened,
       );
     } on MissingPluginException {
-      return const ScoreSubmissionResult(
-        submitted: false,
-        configured: false,
-        hasPlatformChannel: false,
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.notConfigured,
+        errorMessage: 'Google Play Games Services is not available.',
+      );
+    } on PlatformException catch (e) {
+      final code = e.code.toLowerCase();
+      final msg = (e.message ?? '').toLowerCase();
+      if (code.contains('not_authenticated') ||
+          code.contains('failed_to_authenticate')) {
+        return const LeaderboardOpenResult(
+          outcome: LeaderboardOpenOutcome.unauthenticated,
+          errorMessage: 'Please sign in with Google Play Games first.',
+        );
+      }
+      if (msg.contains('network') ||
+          msg.contains('offline') ||
+          msg.contains('internet') ||
+          msg.contains('timeout')) {
+        return const LeaderboardOpenResult(
+          outcome: LeaderboardOpenOutcome.offline,
+          errorMessage:
+              'Connect to the internet to open the Global Leaderboard.',
+        );
+      }
+      return LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.error,
+        errorMessage: (e.message ?? '').trim().isNotEmpty
+            ? e.message!.trim()
+            : 'Unable to open Google Play Games leaderboard.',
       );
     } catch (e) {
-      return ScoreSubmissionResult(
-        submitted: false,
+      return LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.error,
         errorMessage: e.toString(),
       );
     }
@@ -131,90 +154,113 @@ class MethodChannelPlayGamesBackend implements PlayGamesBackend {
 
   @override
   Future<LeaderboardFetchResult> loadLeaderboard({
+    required String leaderboardId,
     required LeaderboardTimeSpan timeSpan,
-    int limit = 100,
+    int limit = 10,
     bool forceReload = false,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (!_isAndroid) {
       return const LeaderboardFetchResult(
         status: LeaderboardLoadStatus.notConfigured,
         hasPlatformChannel: false,
       );
     }
+
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(
-        'loadLeaderboard',
-        <String, Object>{
-          'timeSpan': timeSpan.wireValue,
-          'limit': limit,
-          'forceReload': forceReload,
-        },
-      );
-      if (raw == null) {
-        return const LeaderboardFetchResult(
-          status: LeaderboardLoadStatus.error,
-          hasPlatformChannel: false,
+      final scope = _mapTimeScope(timeSpan);
+      final scores = await gs.Leaderboards.loadLeaderboardScores(
+            androidLeaderboardID: leaderboardId,
+            scope: gs.PlayerScope.global,
+            timeScope: scope,
+            maxResults: limit.clamp(1, 25),
+            forceRefresh: forceReload,
+            ignoreImages: true,
+          ) ??
+          const <gs.LeaderboardScoreData>[];
+
+      gs.LeaderboardScoreData? myObj;
+      try {
+        myObj = await gs.Leaderboards.getPlayerScoreObject(
+          androidLeaderboardID: leaderboardId,
+          scope: gs.PlayerScope.global,
+          timeScope: scope,
         );
-      }
+      } catch (_) {}
 
-      final statusWire = (raw['status'] ?? 'error').toString();
-      final status = switch (statusWire) {
-        'loaded' => LeaderboardLoadStatus.loaded,
-        'offline' => LeaderboardLoadStatus.offline,
-        'unauthenticated' => LeaderboardLoadStatus.unauthenticated,
-        'not_configured' => LeaderboardLoadStatus.notConfigured,
-        _ => LeaderboardLoadStatus.error,
-      };
+      final entries = scores
+          .map(
+            (item) => LeaderboardEntry(
+              playerId: (item.scoreHolder.playerID ?? '').trim(),
+              displayName: item.scoreHolder.displayName.trim().isNotEmpty
+                  ? item.scoreHolder.displayName.trim()
+                  : 'Player',
+              rank: item.rank > 0 ? item.rank : null,
+              displayRank: item.rank > 0 ? '#${item.rank}' : '--',
+              score: item.rawScore,
+              formattedScore: item.displayScore.trim().isNotEmpty
+                  ? item.displayScore.trim()
+                  : formatScore(item.rawScore),
+            ),
+          )
+          .toList(growable: false);
 
-      LeaderboardPlayerProfile? playerProfile;
-      final rawPlayer = raw['currentPlayer'];
-      if (rawPlayer is Map) {
-        playerProfile = LeaderboardPlayerProfile(
-          playerId: (rawPlayer['playerId'] ?? '').toString(),
-          displayName: (rawPlayer['displayName'] ?? '').toString(),
-          avatarBytes: _decodeAvatar(rawPlayer['avatarBase64']),
-          isAuthenticated: raw['isAuthenticated'] == true,
-          isConfigured: raw['configured'] == true,
-          hasPlatformChannel: true,
-        );
-      }
-
-      final rawEntries = raw['entries'];
-      final parsedEntries = <LeaderboardEntry>[];
-      if (rawEntries is List) {
-        for (final item in rawEntries) {
-          if (item is Map) {
-            parsedEntries.add(_parseEntry(item, currentPlayerId: playerProfile?.playerId ?? ''));
-          }
-        }
-      }
-
-      LeaderboardEntry? myEntry;
-      final rawMyEntry = raw['myEntry'];
-      if (rawMyEntry is Map) {
-        myEntry = _parseEntry(
-          rawMyEntry,
-          currentPlayerId: playerProfile?.playerId ?? '',
-          forceCurrentPlayer: true,
-        );
-      }
+      final myEntry = myObj == null
+          ? null
+          : LeaderboardEntry(
+              playerId: (myObj.scoreHolder.playerID ?? '').trim(),
+              displayName: myObj.scoreHolder.displayName,
+              rank: myObj.rank > 0 ? myObj.rank : null,
+              displayRank: myObj.rank > 0 ? '#${myObj.rank}' : '--',
+              score: myObj.rawScore,
+              formattedScore: myObj.displayScore.trim().isNotEmpty
+                  ? myObj.displayScore.trim()
+                  : formatScore(myObj.rawScore),
+              isCurrentPlayer: true,
+            );
 
       return LeaderboardFetchResult(
-        status: status,
-        configured: raw['configured'] == true,
-        isAuthenticated: raw['isAuthenticated'] == true,
+        status: entries.isEmpty
+            ? LeaderboardLoadStatus.empty
+            : LeaderboardLoadStatus.loaded,
+        configured: true,
+        isAuthenticated: true,
         hasPlatformChannel: true,
-        hasNetwork: raw['hasNetwork'] != false,
-        currentPlayer: playerProfile,
-        entries: parsedEntries,
+        hasNetwork: true,
+        entries: entries,
         myEntry: myEntry,
-        errorMessage: raw['errorMessage']?.toString(),
       );
     } on MissingPluginException {
       return const LeaderboardFetchResult(
         status: LeaderboardLoadStatus.notConfigured,
-        configured: false,
         hasPlatformChannel: false,
+      );
+    } on PlatformException catch (e) {
+      final code = e.code.toLowerCase();
+      final msg = (e.message ?? '').toLowerCase();
+      if (code.contains('not_authenticated') ||
+          code.contains('failed_to_authenticate')) {
+        return const LeaderboardFetchResult(
+          status: LeaderboardLoadStatus.unauthenticated,
+          configured: true,
+          isAuthenticated: false,
+        );
+      }
+      if (msg.contains('network') ||
+          msg.contains('offline') ||
+          msg.contains('internet') ||
+          msg.contains('timeout')) {
+        return const LeaderboardFetchResult(
+          status: LeaderboardLoadStatus.offline,
+          configured: true,
+          hasNetwork: false,
+        );
+      }
+      return LeaderboardFetchResult(
+        status: LeaderboardLoadStatus.error,
+        configured: true,
+        errorMessage: (e.message ?? '').trim().isNotEmpty
+            ? e.message!.trim()
+            : 'Unable to load Google Play Games leaderboard (${e.code}).',
       );
     } catch (e) {
       return LeaderboardFetchResult(
@@ -224,38 +270,12 @@ class MethodChannelPlayGamesBackend implements PlayGamesBackend {
     }
   }
 
-  LeaderboardEntry _parseEntry(
-    Map<dynamic, dynamic> map, {
-    required String currentPlayerId,
-    bool forceCurrentPlayer = false,
-  }) {
-    final pid = (map['playerId'] ?? '').toString();
-    final rankVal = (map['rank'] as num?)?.toInt();
-    final rawScore = (map['score'] as num?)?.toInt() ?? 0;
-    final formattedScore =
-        (map['formattedScore'] ?? formatScore(rawScore)).toString();
-    final displayRank =
-        (map['displayRank'] ?? (rankVal != null ? '#$rankVal' : '')).toString();
-    return LeaderboardEntry(
-      playerId: pid,
-      displayName: (map['displayName'] ?? 'Player').toString(),
-      rank: (rankVal != null && rankVal > 0) ? rankVal : null,
-      displayRank: displayRank,
-      score: rawScore,
-      formattedScore: formattedScore,
-      avatarBytes: _decodeAvatar(map['avatarBase64']),
-      isCurrentPlayer:
-          forceCurrentPlayer || (currentPlayerId.isNotEmpty && pid == currentPlayerId),
-    );
-  }
-
-  static Uint8List? _decodeAvatar(dynamic raw) {
-    if (raw is! String || raw.isEmpty) return null;
-    try {
-      return base64Decode(raw);
-    } catch (_) {
-      return null;
-    }
+  static gs.TimeScope _mapTimeScope(LeaderboardTimeSpan span) {
+    return switch (span) {
+      LeaderboardTimeSpan.daily => gs.TimeScope.today,
+      LeaderboardTimeSpan.weekly => gs.TimeScope.week,
+      LeaderboardTimeSpan.allTime => gs.TimeScope.allTime,
+    };
   }
 
   static String formatScore(int score) {
@@ -272,29 +292,31 @@ class MethodChannelPlayGamesBackend implements PlayGamesBackend {
   }
 }
 
-/// Manages Google Play Games Services identity, account switching, offline
-/// score queuing, duplicate protection, and strictly score-ordered rankings.
+/// Coordinates Play Games score submissions, duplicate/lower-score guards,
+/// offline queuing, and launching the official Google Play Games leaderboard UI.
 class LeaderboardService {
   LeaderboardService({
     required StorageService storageService,
-    PlayGamesBackend? backend,
+    PlayGamesAuthService? authService,
+    PlayGamesLeaderboardBackend? backend,
     DateTime Function()? clock,
+    this.leaderboardId = AppConstants.playGamesGlobalLeaderboardId,
   })  : _storage = storageService,
-        _backend = backend ?? MethodChannelPlayGamesBackend(),
+        _authService =
+            authService ?? PlayGamesAuthService(storageService: storageService),
+        _backend = backend ?? const GamesServicesLeaderboardBackend(),
         _clock = clock ?? DateTime.now;
 
   final StorageService _storage;
-  final PlayGamesBackend _backend;
+  final PlayGamesAuthService _authService;
+  final PlayGamesLeaderboardBackend _backend;
   final DateTime Function() _clock;
+  final String leaderboardId;
 
   Future<bool>? _flushInFlight;
-  Future<PlayGamesAuthResult>? _authInFlight;
 
   int get pendingScore => _storage.getPendingLeaderboardScore();
   int get submittedBestScore => _storage.getSubmittedBestLeaderboardScore();
-  bool get hasCompletedNameSetup => _storage.getNameSetupCompleted();
-  String get savedLocalDisplayName => _storage.getPlayerDisplayName();
-  String get savedGpgsPlayerId => _storage.getGpgsPlayerId();
 
   String _todayUtcKey() {
     final now = _clock().toUtc();
@@ -303,92 +325,16 @@ class LeaderboardService {
     return '${now.year}-$m-$d';
   }
 
-  /// Synchronizes player identity from Play Games and detects account switches.
-  Future<(LeaderboardPlayerProfile profile, bool accountSwitched, bool needsNamePrompt)>
-      initializeOrRefreshIdentity({bool interactiveSignIn = false}) async {
+  /// Clears per-account cached submission markers when GPGS account switches.
+  Future<void> resetAccountScopedSubmissionCache() async {
     await _storage.init();
-
-    final auth = interactiveSignIn
-        ? await _backend.signIn()
-        : await (_authInFlight ??= _backend.checkAuthStatus().whenComplete(() {
-            _authInFlight = null;
-          }));
-
-    final storedPlayerId = _storage.getGpgsPlayerId();
-    final localFallbackName = _storage.getPlayerDisplayName().trim();
-    var accountSwitched = false;
-
-    if (auth.isAuthenticated && auth.playerId.isNotEmpty) {
-      if (storedPlayerId.isNotEmpty && storedPlayerId != auth.playerId) {
-        accountSwitched = true;
-        await _resetAccountScopedSubmissionCache();
-      }
-      await _storage.setGpgsPlayerId(auth.playerId);
-
-      final gpgsName = auth.displayName.trim();
-      if (gpgsName.isNotEmpty) {
-        // Authoritative Play Games name always supersedes local fallback cleanly.
-        await _storage.setPlayerDisplayName(gpgsName);
-        await _storage.setNameSetupCompleted(true);
-        return (
-          LeaderboardPlayerProfile(
-            playerId: auth.playerId,
-            displayName: gpgsName,
-            avatarBytes: auth.avatarBytes,
-            isAuthenticated: true,
-            isConfigured: auth.configured,
-            hasPlatformChannel: auth.hasPlatformChannel,
-            isLocalFallbackName: false,
-          ),
-          accountSwitched,
-          false,
-        );
-      }
-    } else if (storedPlayerId.isNotEmpty && auth.configured && auth.hasPlatformChannel) {
-      // Player signed out from GPGS account in Play Games settings.
-      await _storage.setGpgsPlayerId('');
-      await _resetAccountScopedSubmissionCache();
-      accountSwitched = true;
-    }
-
-    final resolvedName = localFallbackName;
-    final setupDone = _storage.getNameSetupCompleted() || resolvedName.isNotEmpty;
-    final needsPrompt = auth.hasPlatformChannel && !setupDone && !auth.isAuthenticated;
-
-    return (
-      LeaderboardPlayerProfile(
-        playerId: auth.playerId,
-        displayName: resolvedName,
-        avatarBytes: auth.avatarBytes,
-        isAuthenticated: auth.isAuthenticated,
-        isConfigured: auth.configured,
-        hasPlatformChannel: auth.hasPlatformChannel,
-        isLocalFallbackName: resolvedName.isNotEmpty,
-      ),
-      accountSwitched,
-      needsPrompt,
-    );
-  }
-
-  /// Persists one-time manual display name when Play Games profile is unavailable.
-  Future<String> saveLocalDisplayName(String rawName) async {
-    final cleaned = rawName.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final clipped = cleaned.length > 24 ? cleaned.substring(0, 24).trim() : cleaned;
-    if (clipped.isEmpty) {
-      throw ArgumentError('Display name cannot be empty.');
-    }
-    await _storage.setPlayerDisplayName(clipped);
-    await _storage.setNameSetupCompleted(true);
-    return clipped;
-  }
-
-  Future<void> _resetAccountScopedSubmissionCache() async {
     await _storage.setSubmittedBestLeaderboardScore(0);
     await _storage.setSubmittedDailyBest(dateKey: '', score: 0);
     await _storage.setPendingLeaderboardScore(0);
   }
 
-  /// Queues/submits a valid completed game score without ever overwriting higher records.
+  /// Submits a valid completed Game Over score only if it beats the prior
+  /// confirmed high score (preserving local/offline scores cleanly).
   Future<ScoreSubmissionResult> submitCompletedRunScore(int finalScore) async {
     await _storage.init();
     if (finalScore <= 0) {
@@ -399,33 +345,27 @@ class LeaderboardService {
     }
 
     final bestAllTime = _storage.getSubmittedBestLeaderboardScore();
-    final todayKey = _todayUtcKey();
-    final storedDailyDate = _storage.getSubmittedDailyDate();
-    final bestToday =
-        storedDailyDate == todayKey ? _storage.getSubmittedDailyScore() : 0;
-
-    // Avoid redundant/duplicate submission if score doesn't beat today's submitted score
-    // or All-Time best already confirmed on Play Games.
     final pending = _storage.getPendingLeaderboardScore();
-    final improvesAllTime = finalScore > bestAllTime;
-    final improvesToday = finalScore > bestToday;
     final candidate = math.max(finalScore, pending);
 
-    if (!improvesAllTime && !improvesToday && pending <= 0) {
+    if (candidate <= bestAllTime) {
+      if (pending > 0 && pending <= bestAllTime) {
+        await _storage.setPendingLeaderboardScore(0);
+      }
       return ScoreSubmissionResult(
         submitted: false,
         rawScore: finalScore,
-        formattedScore: MethodChannelPlayGamesBackend.formatScore(finalScore),
+        formattedScore: GamesServicesLeaderboardBackend.formatScore(finalScore),
         errorCode: 'already_submitted_higher_or_equal',
       );
     }
 
-    // Never overwrite a higher pending score with a lower score.
+    // Queue highest score locally so offline / guest runs never lose progress.
     await _storage.setPendingLeaderboardScore(candidate);
 
     final res = await _backend.submitScore(
+      leaderboardId: leaderboardId,
       score: candidate,
-      timeSpan: LeaderboardTimeSpan.allTime,
     );
     if (res.submitted) {
       await _recordConfirmedSubmission(candidate);
@@ -433,7 +373,24 @@ class LeaderboardService {
     return res;
   }
 
-  /// Retries any queued offline/unauthenticated high score once connectivity returns.
+  /// Submits any higher local best or pending score after sign-in/reconnection.
+  Future<bool> syncBestEligibleScore({int localBestScore = 0}) async {
+    await _storage.init();
+    final pending = _storage.getPendingLeaderboardScore();
+    final submitted = _storage.getSubmittedBestLeaderboardScore();
+    final candidate = math.max(localBestScore, pending);
+    if (candidate <= submitted || candidate <= 0) {
+      if (pending > 0 && pending <= submitted) {
+        await _storage.setPendingLeaderboardScore(0);
+      }
+      return false;
+    }
+
+    await _storage.setPendingLeaderboardScore(candidate);
+    return flushPendingScore();
+  }
+
+  /// Retries any queued high score once authenticated and online.
   Future<bool> flushPendingScore() {
     return _flushInFlight ??= _doFlushPending().whenComplete(() {
       _flushInFlight = null;
@@ -443,11 +400,17 @@ class LeaderboardService {
   Future<bool> _doFlushPending() async {
     await _storage.init();
     final pending = _storage.getPendingLeaderboardScore();
-    if (pending <= 0) return false;
+    final submitted = _storage.getSubmittedBestLeaderboardScore();
+    if (pending <= 0 || pending <= submitted) {
+      if (pending > 0 && pending <= submitted) {
+        await _storage.setPendingLeaderboardScore(0);
+      }
+      return false;
+    }
 
     final res = await _backend.submitScore(
+      leaderboardId: leaderboardId,
       score: pending,
-      timeSpan: LeaderboardTimeSpan.allTime,
     );
     if (res.submitted) {
       await _recordConfirmedSubmission(pending);
@@ -471,19 +434,41 @@ class LeaderboardService {
     }
   }
 
-  /// Loads global entries sorted strictly by highest score, removes duplicates,
-  /// aligns "YOU" highlight cleanly, and preserves standalone personal rank.
+  /// Opens the official Google Play Games leaderboard (`Cgklw_zUkuQNEAIQAQ`).
+  Future<LeaderboardOpenResult> openOfficialLeaderboard({
+    LeaderboardTimeSpan timeSpan = LeaderboardTimeSpan.allTime,
+    int localBestScore = 0,
+  }) async {
+    await _storage.init();
+    final (profile, switched, _) = await _authService.checkSilentAuthStatus();
+    if (switched) {
+      await resetAccountScopedSubmissionCache();
+    }
+    if (!profile.isAuthenticated) {
+      return const LeaderboardOpenResult(
+        outcome: LeaderboardOpenOutcome.unauthenticated,
+        errorMessage: 'Sign in with Google Play Games to view the leaderboard.',
+      );
+    }
+
+    await syncBestEligibleScore(localBestScore: localBestScore);
+    return _backend.showLeaderboard(
+      leaderboardId: leaderboardId,
+      timeSpan: timeSpan,
+    );
+  }
+
+  /// Loads Play Games entries when requested programmatically with strict sorting.
   Future<LeaderboardFetchResult> loadGlobalLeaderboard({
     required LeaderboardTimeSpan timeSpan,
-    int limit = 100,
+    int limit = 10,
     bool forceReload = false,
   }) async {
     await _storage.init();
-
-    // Retry any queued offline score first so refreshed rankings stay up-to-date.
     await flushPendingScore();
 
     final raw = await _backend.loadLeaderboard(
+      leaderboardId: leaderboardId,
       timeSpan: timeSpan,
       limit: limit,
       forceReload: forceReload,
@@ -493,22 +478,15 @@ class LeaderboardService {
       return raw;
     }
 
-    final currentId = raw.currentPlayer?.playerId ?? _storage.getGpgsPlayerId();
-    if (currentId.isNotEmpty) {
-      final stored = _storage.getGpgsPlayerId();
-      if (stored.isNotEmpty && stored != currentId) {
-        await _resetAccountScopedSubmissionCache();
-      }
-      await _storage.setGpgsPlayerId(currentId);
-    }
-
+    final currentId = raw.currentPlayer?.playerId ??
+        _authService.currentProfile?.playerId ??
+        _storage.getGpgsPlayerId();
     final normalizedTop = normalizeAndRankEntries(
       raw.entries,
       currentPlayerId: currentId,
       maxEntries: limit,
     );
 
-    // Match in-top-100 row or retain outside-top-100 personal position card cleanly.
     LeaderboardEntry? myResolved;
     for (final entry in normalizedTop) {
       if (entry.isCurrentPlayer) {
@@ -543,8 +521,7 @@ class LeaderboardService {
     );
   }
 
-  /// Enforces strictly descending score-based ordering, deduplication, and
-  /// fair rank attribution (never elevating the current player above higher scores).
+  /// Enforces strictly descending score ordering, deduplication, and fair ranks.
   static List<LeaderboardEntry> normalizeAndRankEntries(
     List<LeaderboardEntry> rawEntries, {
     required String currentPlayerId,
@@ -574,7 +551,6 @@ class LeaderboardService {
       ..sort((a, b) {
         final scoreCmp = b.score.compareTo(a.score);
         if (scoreCmp != 0) return scoreCmp;
-        // Tie-breaker: honor GPGS server rank ordering without synthetic current-user priority.
         final ra = a.rank ?? 1 << 30;
         final rb = b.rank ?? 1 << 30;
         final rankCmp = ra.compareTo(rb);
@@ -582,8 +558,6 @@ class LeaderboardService {
         return a.playerId.compareTo(b.playerId);
       });
 
-    // Respect Play Games' tie ranks when already valid and monotonic;
-    // normalize ranks if missing or out-of-order relative to descending score order.
     final serverRanksMonotonic = _areRanksConsistentWithScores(sorted);
 
     final out = <LeaderboardEntry>[];
@@ -598,7 +572,7 @@ class LeaderboardService {
       final resolvedDisplayRank =
           (serverRanksMonotonic && item.displayRank.trim().isNotEmpty)
               ? item.displayRank
-              : MethodChannelPlayGamesBackend.formatScore(resolvedRank);
+              : GamesServicesLeaderboardBackend.formatScore(resolvedRank);
       out.add(
         item.copyWith(
           rank: resolvedRank,

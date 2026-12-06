@@ -188,6 +188,30 @@ class StorageService {
   Future<void> setGpgsPlayerId(String playerId) =>
       _writeString(AppConstants.keyGpgsPlayerId, playerId);
 
+  String getGpgsDisplayName() =>
+      _prefs?.getString(AppConstants.keyGpgsDisplayName) ?? '';
+
+  Future<void> setGpgsDisplayName(String displayName) =>
+      _writeString(AppConstants.keyGpgsDisplayName, displayName);
+
+  bool getGpgsManualSignOut() =>
+      _prefs?.getBool(AppConstants.keyGpgsManualSignOut) ?? false;
+
+  Future<void> setGpgsManualSignOut(bool signedOut) =>
+      _writeBool(AppConstants.keyGpgsManualSignOut, signedOut);
+
+  bool getDynamicDayNightEnabled() =>
+      _prefs?.getBool(AppConstants.keyDynamicDayNightEnabled) ?? true;
+
+  Future<void> setDynamicDayNightEnabled(bool enabled) =>
+      _writeBool(AppConstants.keyDynamicDayNightEnabled, enabled);
+
+  bool getWeatherEffectsEnabled() =>
+      _prefs?.getBool(AppConstants.keyWeatherEffectsEnabled) ?? true;
+
+  Future<void> setWeatherEffectsEnabled(bool enabled) =>
+      _writeBool(AppConstants.keyWeatherEffectsEnabled, enabled);
+
   int getPendingLeaderboardScore() =>
       _prefs?.getInt(AppConstants.keyPendingLeaderboardScore) ?? 0;
 

@@ -3,11 +3,21 @@ package com.skyrush.sky_rush
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.games.PlayGames
+import com.google.android.gms.games.PlayGamesSdk
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -17,7 +27,6 @@ class MainActivity : FlutterActivity() {
     private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
     private val activeStreamIds = ConcurrentHashMap.newKeySet<Int>()
     private val sfxLoaderExecutor = Executors.newSingleThreadExecutor()
-    private var playGamesBridge: PlayGamesBridge? = null
 
     private fun stopAllActiveStreams() {
         val pool = sfxPool ?: return
@@ -51,6 +60,98 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            PlayGamesSdk.initialize(applicationContext)
+        } catch (e: Exception) {
+            Log.w(
+                "SkyRushAuth",
+                "PlayGamesSdk.initialize failed: ${e.javaClass.simpleName}: ${e.message}",
+            )
+        }
+    }
+
+    private fun readSigningSha1(): String {
+        return try {
+            @Suppress("DEPRECATION")
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pkgInfo = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES,
+                )
+                val signingInfo = pkgInfo.signingInfo
+                if (signingInfo == null) {
+                    null
+                } else if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            } else {
+                val pkgInfo = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNATURES,
+                )
+                pkgInfo.signatures
+            }
+            val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return ""
+            val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            digest.joinToString(":") { b -> "%02X".format(b) }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private data class PlayGamesPackageProbe(
+        val status: String,
+        val installedFlag: Boolean?,
+        val versionName: String,
+    )
+
+    private fun inspectPlayGamesPackage(gmsCode: Int): PlayGamesPackageProbe {
+        return try {
+            @Suppress("DEPRECATION")
+            val pkgInfo = packageManager.getPackageInfo(
+                "com.google.android.play.games",
+                0,
+            )
+            val enabled = pkgInfo.applicationInfo?.enabled != false
+            val ver = pkgInfo.versionName ?: ""
+            if (enabled) {
+                PlayGamesPackageProbe("installed", true, ver)
+            } else {
+                PlayGamesPackageProbe("disabled", false, ver)
+            }
+        } catch (_: SecurityException) {
+            PlayGamesPackageProbe("visibility_restricted", null, "")
+        } catch (_: PackageManager.NameNotFoundException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Confirm Android 11+ <queries> package visibility is active via GMS lookup
+                val canQueryGms = try {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo("com.google.android.gms", 0)
+                    true
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: PackageManager.NameNotFoundException) {
+                    false
+                } catch (_: Exception) {
+                    false
+                }
+                if (gmsCode == ConnectionResult.SUCCESS && !canQueryGms) {
+                    return PlayGamesPackageProbe("visibility_restricted", null, "")
+                }
+                if (gmsCode != ConnectionResult.SUCCESS) {
+                    return PlayGamesPackageProbe("unknown", null, "")
+                }
+            }
+            PlayGamesPackageProbe("missing", false, "")
+        } catch (_: Exception) {
+            PlayGamesPackageProbe("unknown", null, "")
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -58,21 +159,97 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "com.skyrush.sky_rush/app_config",
         ).setMethodCallHandler { call, result ->
-            if (call.method == "getAdmobAppId") {
-                try {
-                    @Suppress("DEPRECATION")
-                    val appInfo = packageManager.getApplicationInfo(
-                        packageName,
-                        PackageManager.GET_META_DATA,
-                    )
-                    val appId = appInfo.metaData
-                        ?.getString("com.google.android.gms.ads.APPLICATION_ID")
-                    result.success(appId)
-                } catch (e: Exception) {
-                    result.error("MANIFEST_READ_ERROR", e.message, null)
+            when (call.method) {
+                "getAdmobAppId" -> {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val appInfo = packageManager.getApplicationInfo(
+                            packageName,
+                            PackageManager.GET_META_DATA,
+                        )
+                        val appId = appInfo.metaData
+                            ?.getString("com.google.android.gms.ads.APPLICATION_ID")
+                        result.success(appId)
+                    } catch (e: Exception) {
+                        result.error("MANIFEST_READ_ERROR", e.message, null)
+                    }
                 }
-            } else {
-                result.notImplemented()
+
+                "getPlayGamesDiagnostics" -> {
+                    try {
+                        @Suppress("DEPRECATION")
+                        val appInfo = packageManager.getApplicationInfo(
+                            packageName,
+                            PackageManager.GET_META_DATA,
+                        )
+                        val rawGamesAppId = appInfo.metaData
+                            ?.getString("com.google.android.gms.games.APP_ID")
+                            ?: ""
+                        val gmsCode = GoogleApiAvailability.getInstance()
+                            .isGooglePlayServicesAvailable(this)
+                        val gmsLabel = GoogleApiAvailability.getInstance()
+                            .getErrorString(gmsCode)
+                        val signingSha1 = readSigningSha1()
+                        val pkgProbe = inspectPlayGamesPackage(gmsCode)
+
+                        val basePayload = hashMapOf<String, Any?>(
+                            "packageName" to packageName,
+                            "manifestAppId" to rawGamesAppId,
+                            "signingSha1" to signingSha1,
+                            "gmsAvailabilityCode" to gmsCode,
+                            "gmsAvailabilityLabel" to gmsLabel,
+                            "playGamesAppStatus" to pkgProbe.status,
+                            "playGamesAppVersion" to pkgProbe.versionName,
+                            "playGamesAppInstalled" to pkgProbe.installedFlag,
+                        )
+
+                        if (gmsCode != ConnectionResult.SUCCESS) {
+                            basePayload["nativeIsAuthenticated"] = false
+                            basePayload["nativeStatus"] = "GMS_UNAVAILABLE"
+                            Log.i(
+                                "SkyRushAuth",
+                                "GPGS diag pkg=$packageName appId=$rawGamesAppId sha1=$signingSha1 " +
+                                    "gms=$gmsLabel($gmsCode) pgaStatus=${pkgProbe.status} " +
+                                    "native=GMS_UNAVAILABLE",
+                            )
+                            result.success(basePayload)
+                            return@setMethodCallHandler
+                        }
+
+                        PlayGames.getGamesSignInClient(this)
+                            .isAuthenticated
+                            .addOnCompleteListener { task ->
+                                if (task.isSuccessful) {
+                                    val authed = task.result?.isAuthenticated == true
+                                    basePayload["nativeIsAuthenticated"] = authed
+                                    basePayload["nativeStatus"] =
+                                        if (authed) "AUTHENTICATED" else "NOT_AUTHENTICATED"
+                                } else {
+                                    val ex = task.exception
+                                    val statusCode = (ex as? ApiException)?.statusCode
+                                    val statusName = statusCode?.let {
+                                        CommonStatusCodes.getStatusCodeString(it)
+                                    }
+                                    basePayload["nativeIsAuthenticated"] = false
+                                    basePayload["nativeStatus"] = statusName ?: "TASK_FAILED"
+                                    basePayload["nativeStatusCode"] = statusCode
+                                    basePayload["nativeErrorSummary"] =
+                                        "${ex?.javaClass?.simpleName ?: "Unknown"}: ${ex?.message ?: ""}"
+                                }
+                                Log.i(
+                                    "SkyRushAuth",
+                                    "GPGS diag pkg=$packageName appId=$rawGamesAppId sha1=$signingSha1 " +
+                                        "gms=$gmsLabel($gmsCode) pgaStatus=${pkgProbe.status} " +
+                                        "native=${basePayload["nativeStatus"]}",
+                                )
+                                result.success(basePayload)
+                            }
+                    } catch (e: Exception) {
+                        result.error("DIAG_ERROR", e.message, null)
+                    }
+                }
+
+                else -> result.notImplemented()
             }
         }
 
@@ -149,12 +326,6 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-
-        val gamesBridge = PlayGamesBridge(this).also { playGamesBridge = it }
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "com.skyrush.sky_rush/play_games",
-        ).setMethodCallHandler(gamesBridge)
     }
 
     override fun onPause() {
@@ -168,8 +339,6 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        playGamesBridge?.dispose()
-        playGamesBridge = null
         stopAllActiveStreams()
         sfxLoaderExecutor.shutdownNow()
         loadedSoundIds.clear()

@@ -43,6 +43,8 @@ class _GameplayScreenState extends State<GameplayScreen>
   Worker? _scorePulseWorker;
   Worker? _fullScreenAdWorker;
   Worker? _playStateWorker;
+  Worker? _dayNightWorker;
+  Worker? _weatherWorker;
   bool _appBackgrounded = false;
 
   @override
@@ -76,8 +78,21 @@ class _GameplayScreenState extends State<GameplayScreen>
         SkyRushGame(
           gameController: _gameController,
           skinManager: _skinManager,
+          dynamicDayNightEnabled:
+              _settingsController.dynamicDayNightEnabled.value,
+          weatherEffectsEnabled:
+              _settingsController.weatherEffectsEnabled.value,
           onGameOverSettled: _syncFlameEngineState,
         );
+
+    _dayNightWorker = ever<bool>(
+      _settingsController.dynamicDayNightEnabled,
+      _game.setDynamicDayNightEnabled,
+    );
+    _weatherWorker = ever<bool>(
+      _settingsController.weatherEffectsEnabled,
+      _game.setWeatherEffectsEnabled,
+    );
 
     final ads = _adManager;
     if (ads != null) {
@@ -171,6 +186,8 @@ class _GameplayScreenState extends State<GameplayScreen>
     _scorePulseWorker?.dispose();
     _fullScreenAdWorker?.dispose();
     _playStateWorker?.dispose();
+    _dayNightWorker?.dispose();
+    _weatherWorker?.dispose();
     _scorePulseController.dispose();
     unawaited(_gameController.flushProgress());
     _game.pauseEngine();
@@ -299,9 +316,10 @@ class _GameplayScreenState extends State<GameplayScreen>
                                 final best =
                                     _settingsController.bestScore.value;
                                 return Container(
+                                  constraints: const BoxConstraints(minHeight: 36),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 5,
+                                    horizontal: 11,
+                                    vertical: 6,
                                   ),
                                   decoration: BoxDecoration(
                                     color: isRecord
@@ -533,40 +551,46 @@ class _TapToFlyPromptState extends State<_TapToFlyPrompt>
           final scale = 0.96 + _controller.value * 0.08;
           return Transform.scale(scale: scale, child: child);
         },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          decoration: BoxDecoration(
-            color: AppColors.cardCream,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppColors.inkOutline, width: 3),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x4512233C),
-                offset: Offset(0, 6),
-                blurRadius: 0,
-              ),
-            ],
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.touch_app_rounded,
-                color: AppColors.goldenOrange,
-                size: 28,
-              ),
-              SizedBox(width: 10),
-              Text(
-                'TAP TO FLY!',
-                style: TextStyle(
-                  fontFamily: AppTextStyles.fontFamily,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.0,
-                  color: AppColors.textDark,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.cardCream,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.inkOutline, width: 3),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x4512233C),
+                  offset: Offset(0, 6),
+                  blurRadius: 0,
                 ),
+              ],
+            ),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.touch_app_rounded,
+                    color: AppColors.goldenOrange,
+                    size: 28,
+                  ),
+                  SizedBox(width: 10),
+                  Text(
+                    'TAP TO FLY!',
+                    style: TextStyle(
+                      fontFamily: AppTextStyles.fontFamily,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.0,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
