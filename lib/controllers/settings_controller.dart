@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:sky_rush/controllers/leaderboard_controller.dart';
 import 'package:sky_rush/core/utils/haptic_service.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/game/managers/ad_manager.dart';
@@ -92,6 +93,15 @@ class SettingsController extends GetxController {
       unawaited(
         Get.find<IAPManager>().initialize().catchError((Object e) {
           debugPrint('IAPManager init ignored: $e');
+        }),
+      );
+    }
+    if (Get.isRegistered<LeaderboardController>()) {
+      unawaited(
+        Get.find<LeaderboardController>()
+            .initializeOnLaunch()
+            .catchError((Object e) {
+          debugPrint('LeaderboardController init ignored: $e');
         }),
       );
     }

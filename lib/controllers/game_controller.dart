@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:get/get.dart';
+import 'package:sky_rush/controllers/leaderboard_controller.dart';
 import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/constants/game_config.dart';
 import 'package:sky_rush/core/utils/haptic_service.dart';
@@ -27,12 +28,14 @@ class GameController extends GetxController {
     MissionManager? missionManager,
     AdManager? adManager,
     AnalyticsManager? analyticsManager,
+    LeaderboardController? leaderboardController,
   })  : _settings = settingsController,
         _coins = coinManager,
         _skins = skinManager,
         _missions = missionManager,
         _ads = adManager,
-        _analytics = analyticsManager;
+        _analytics = analyticsManager,
+        _leaderboard = leaderboardController;
 
   final SettingsController _settings;
   final CoinManager? _coins;
@@ -40,6 +43,7 @@ class GameController extends GetxController {
   final MissionManager? _missions;
   final AdManager? _ads;
   final AnalyticsManager? _analytics;
+  final LeaderboardController? _leaderboard;
 
   final Rx<GamePlayState> playState = GamePlayState.ready.obs;
   final RxBool isGameplayScreenOpen = false.obs;
@@ -178,6 +182,9 @@ class GameController extends GetxController {
       );
     }
     unawaited(_analytics?.flush());
+    if (finalScore > 0) {
+      unawaited(_leaderboard?.submitScoreAfterGame(finalScore));
+    }
 
     Future.delayed(const Duration(milliseconds: 220), () {
       if (playState.value != GamePlayState.gameOver) return;

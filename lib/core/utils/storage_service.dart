@@ -160,4 +160,57 @@ class StorageService {
       debugPrint('Failed to persist bool $key: $e');
     }
   }
+
+  Future<void> _writeString(String key, String value) async {
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setString(key, value);
+    } catch (e) {
+      debugPrint('Failed to persist string $key: $e');
+    }
+  }
+
+  String getPlayerDisplayName() =>
+      _prefs?.getString(AppConstants.keyPlayerDisplayName) ?? '';
+
+  Future<void> setPlayerDisplayName(String value) =>
+      _writeString(AppConstants.keyPlayerDisplayName, value);
+
+  bool getNameSetupCompleted() =>
+      _prefs?.getBool(AppConstants.keyNameSetupCompleted) ?? false;
+
+  Future<void> setNameSetupCompleted(bool done) =>
+      _writeBool(AppConstants.keyNameSetupCompleted, done);
+
+  String getGpgsPlayerId() =>
+      _prefs?.getString(AppConstants.keyGpgsPlayerId) ?? '';
+
+  Future<void> setGpgsPlayerId(String playerId) =>
+      _writeString(AppConstants.keyGpgsPlayerId, playerId);
+
+  int getPendingLeaderboardScore() =>
+      _prefs?.getInt(AppConstants.keyPendingLeaderboardScore) ?? 0;
+
+  Future<void> setPendingLeaderboardScore(int value) =>
+      _writeInt(AppConstants.keyPendingLeaderboardScore, value);
+
+  int getSubmittedBestLeaderboardScore() =>
+      _prefs?.getInt(AppConstants.keySubmittedBestLeaderboardScore) ?? 0;
+
+  Future<void> setSubmittedBestLeaderboardScore(int value) =>
+      _writeInt(AppConstants.keySubmittedBestLeaderboardScore, value);
+
+  String getSubmittedDailyDate() =>
+      _prefs?.getString(AppConstants.keySubmittedDailyDate) ?? '';
+
+  int getSubmittedDailyScore() =>
+      _prefs?.getInt(AppConstants.keySubmittedDailyScore) ?? 0;
+
+  Future<void> setSubmittedDailyBest({
+    required String dateKey,
+    required int score,
+  }) async {
+    await _writeString(AppConstants.keySubmittedDailyDate, dateKey);
+    await _writeInt(AppConstants.keySubmittedDailyScore, score);
+  }
 }

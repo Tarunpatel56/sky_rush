@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:sky_rush/app/routes.dart';
+import 'package:sky_rush/controllers/leaderboard_controller.dart';
 import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/theme/app_colors.dart';
 import 'package:sky_rush/core/theme/app_text_styles.dart';
 import 'package:sky_rush/game/managers/daily_reward_manager.dart';
 import 'package:sky_rush/game/managers/mission_manager.dart';
 import 'package:sky_rush/screens/daily_rewards/daily_reward_dialog.dart';
+import 'package:sky_rush/screens/leaderboard/player_name_setup_dialog.dart';
 import 'package:sky_rush/widgets/animated_bird_widget.dart';
 import 'package:sky_rush/widgets/animated_logo.dart';
 import 'package:sky_rush/widgets/banner_ad_widget.dart';
@@ -15,9 +17,44 @@ import 'package:sky_rush/widgets/custom_button.dart';
 import 'package:sky_rush/widgets/sky_backdrop.dart';
 
 /// Main lobby screen showcasing Sky Rush logo, equipped animated bird,
-/// wallet balance, shops, daily rewards, missions, best score, and bottom banner.
-class HomeScreen extends StatelessWidget {
+/// wallet balance, shops, daily rewards, missions, best score, global rankings, and bottom banner.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  Worker? _promptWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Get.isRegistered<LeaderboardController>()) {
+      final lb = Get.find<LeaderboardController>();
+      _promptWorker = ever<bool>(lb.needsOneTimeNamePrompt, (needed) {
+        if (needed && mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && lb.needsOneTimeNamePrompt.value) {
+              showOneTimePlayerNameDialogIfNeeded(context, lb);
+            }
+          });
+        }
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && lb.needsOneTimeNamePrompt.value) {
+          showOneTimePlayerNameDialogIfNeeded(context, lb);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _promptWorker?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -311,6 +348,19 @@ class HomeScreen extends StatelessWidget {
                                         ),
                                       ],
                                     ),
+                                    const SizedBox(height: 10),
+                                    CustomButton(
+                                      width: double.infinity,
+                                      height: 46,
+                                      fontSize: 14.5,
+                                      label: 'GLOBAL LEADERBOARD',
+                                      icon: Icons.leaderboard_rounded,
+                                      color: const Color(0xFF28B5FF),
+                                      shadowColor: AppColors.royalBlue,
+                                      onPressed: () => Get.toNamed(
+                                        AppRoutes.leaderboard,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -341,39 +391,42 @@ class _BestBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.cardCream,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.inkOutline, width: 2.3),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x361B2440),
-            offset: Offset(0, 4),
-            blurRadius: 0,
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.emoji_events_rounded,
-            color: AppColors.goldenOrange,
-            size: 20,
-          ),
-          const SizedBox(width: 5),
-          Text(
-            'BEST: $bestScore',
-            style: const TextStyle(
-              fontFamily: AppTextStyles.fontFamily,
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textDark,
+    return GestureDetector(
+      onTap: () => Get.toNamed(AppRoutes.leaderboard),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.cardCream,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.inkOutline, width: 2.3),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x361B2440),
+              offset: Offset(0, 4),
+              blurRadius: 0,
             ),
-          ),
-        ],
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.emoji_events_rounded,
+              color: AppColors.goldenOrange,
+              size: 20,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'BEST: $bestScore',
+              style: const TextStyle(
+                fontFamily: AppTextStyles.fontFamily,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textDark,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -123,6 +123,10 @@ kotlin {
     }
 }
 
+dependencies {
+    implementation("com.google.android.gms:play-services-games-v2:20.1.2")
+}
+
 flutter {
     source = "../.."
 }

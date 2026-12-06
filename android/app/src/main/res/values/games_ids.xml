@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Google Play Console -> Grow -> Play Games Services -> Setup & management -> Configuration
+        Replace with your numeric Play Games Project/App ID (e.g. 123456789012) once created.
+    -->
+    <string name="play_games_app_id" translatable="false">REPLACE_WITH_PLAY_GAMES_APP_ID</string>
+
+    <!--
+        Google Play Console -> Grow -> Play Games Services -> Leaderboards
+        A single Google Play Games Leaderboard ID natively supports All-Time, Weekly, and Daily time spans.
+        If you create separate leaderboards for Weekly/Daily, set them below; otherwise leave them empty
+        to automatically reuse leaderboard_global_all_time_id across all three filters.
+    -->
+    <string name="leaderboard_global_all_time_id" translatable="false">REPLACE_WITH_LEADERBOARD_ID</string>
+    <string name="leaderboard_global_weekly_id" translatable="false"></string>
+    <string name="leaderboard_global_daily_id" translatable="false"></string>
+</resources>

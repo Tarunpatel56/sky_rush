@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:sky_rush/controllers/game_controller.dart';
+import 'package:sky_rush/controllers/leaderboard_controller.dart';
 import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/utils/storage_service.dart';
 import 'package:sky_rush/game/managers/ad_manager.dart';
@@ -10,6 +11,7 @@ import 'package:sky_rush/game/managers/daily_reward_manager.dart';
 import 'package:sky_rush/game/managers/iap_manager.dart';
 import 'package:sky_rush/game/managers/mission_manager.dart';
 import 'package:sky_rush/services/analytics_manager.dart';
+import 'package:sky_rush/services/leaderboard_service.dart';
 import 'package:sky_rush/services/transaction_manager.dart';
 
 /// Dependency injection bindings registered once at app startup.
@@ -21,6 +23,7 @@ class AppBindings extends Bindings {
     this.iapBackend,
     this.purchaseVerifier,
     this.analyticsBackend,
+    this.playGamesBackend,
   });
 
   final StorageService? storageService;
@@ -29,6 +32,7 @@ class AppBindings extends Bindings {
   final IapBackend? iapBackend;
   final PurchaseVerifier? purchaseVerifier;
   final AnalyticsBackend? analyticsBackend;
+  final PlayGamesBackend? playGamesBackend;
 
   @override
   void dependencies() {
@@ -112,6 +116,12 @@ class AppBindings extends Bindings {
         audioManager: audio,
       ),
     );
+    final leaderboard = _putIfAbsent<LeaderboardController>(
+      () => LeaderboardController(
+        storageService: storage,
+        backend: playGamesBackend,
+      ),
+    );
 
     _putIfAbsent<GameController>(
       () => GameController(
@@ -121,6 +131,7 @@ class AppBindings extends Bindings {
         missionManager: missions,
         adManager: ads,
         analyticsManager: analytics,
+        leaderboardController: leaderboard,
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:sky_rush/app/bindings.dart';
 import 'package:sky_rush/app/routes.dart';
 import 'package:sky_rush/controllers/game_controller.dart';
+import 'package:sky_rush/controllers/leaderboard_controller.dart';
 import 'package:sky_rush/controllers/settings_controller.dart';
 import 'package:sky_rush/core/constants/app_constants.dart';
 import 'package:sky_rush/core/theme/app_theme.dart';
@@ -18,10 +19,12 @@ import 'package:sky_rush/screens/game_over/game_over_overlay.dart';
 import 'package:sky_rush/screens/gameplay/gameplay_screen.dart';
 import 'package:sky_rush/screens/home/home_screen.dart';
 import 'package:sky_rush/screens/how_to_play/how_to_play_screen.dart';
+import 'package:sky_rush/screens/leaderboard/leaderboard_screen.dart';
 import 'package:sky_rush/screens/missions/missions_screen.dart';
 import 'package:sky_rush/screens/settings/settings_screen.dart';
 import 'package:sky_rush/screens/splash/splash_screen.dart';
 import 'package:sky_rush/services/analytics_manager.dart';
+import 'package:sky_rush/services/leaderboard_service.dart';
 import 'package:sky_rush/services/transaction_manager.dart';
 
 /// Root GetMaterialApp defining Sky Rush theme, dependency bindings, and routes,
@@ -35,6 +38,7 @@ class SkyRushApp extends StatefulWidget {
     this.iapBackend,
     this.purchaseVerifier,
     this.analyticsBackend,
+    this.playGamesBackend,
     this.splashDuration,
     this.initialRoute = AppRoutes.splash,
   });
@@ -45,6 +49,7 @@ class SkyRushApp extends StatefulWidget {
   final IapBackend? iapBackend;
   final PurchaseVerifier? purchaseVerifier;
   final AnalyticsBackend? analyticsBackend;
+  final PlayGamesBackend? playGamesBackend;
   final Duration? splashDuration;
   final String initialRoute;
 
@@ -130,6 +135,9 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
     if (audio != null) {
       unawaited(audio.onAppResumed(allowBgmResume: allowBgmResume));
     }
+    if (Get.isRegistered<LeaderboardController>()) {
+      unawaited(Get.find<LeaderboardController>().onAppForegrounded());
+    }
   }
 
   void _disposeAppResources() {
@@ -175,6 +183,7 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
         iapBackend: widget.iapBackend,
         purchaseVerifier: widget.purchaseVerifier,
         analyticsBackend: widget.analyticsBackend,
+        playGamesBackend: widget.playGamesBackend,
       ),
       initialRoute: widget.initialRoute,
       defaultTransition: Transition.fadeIn,
@@ -223,6 +232,11 @@ class _SkyRushAppState extends State<SkyRushApp> with WidgetsBindingObserver {
           name: AppRoutes.gameOver,
           page: () => const GameOverScreen(),
           transition: Transition.fadeIn,
+        ),
+        GetPage<void>(
+          name: AppRoutes.leaderboard,
+          page: () => const LeaderboardScreen(),
+          transition: Transition.rightToLeftWithFade,
         ),
       ],
       ),

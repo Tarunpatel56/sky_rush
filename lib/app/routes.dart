@@ -11,4 +11,5 @@ class AppRoutes {
   static const String settings = '/settings';
   static const String howToPlay = '/how-to-play';
   static const String gameOver = '/game-over';
+  static const String leaderboard = '/leaderboard';
 }

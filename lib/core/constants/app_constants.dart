@@ -25,6 +25,18 @@ class AppConstants {
   static const String keyTotalScoreAccumulated = 'sky_rush_total_score_v1';
   static const String keyTotalPlaySeconds = 'sky_rush_play_seconds_v1';
 
+  // Google Play Games Services & Global Leaderboard keys
+  static const String keyPlayerDisplayName = 'sky_rush_player_display_name_v1';
+  static const String keyNameSetupCompleted = 'sky_rush_name_setup_done_v1';
+  static const String keyGpgsPlayerId = 'sky_rush_gpgs_player_id_v1';
+  static const String keyPendingLeaderboardScore =
+      'sky_rush_pending_lb_score_v1';
+  static const String keySubmittedBestLeaderboardScore =
+      'sky_rush_submitted_lb_best_v1';
+  static const String keySubmittedDailyDate = 'sky_rush_submitted_daily_date_v1';
+  static const String keySubmittedDailyScore =
+      'sky_rush_submitted_daily_best_v1';
+
   // Splash duration
   static const Duration splashDelay = Duration(milliseconds: 1900);
 

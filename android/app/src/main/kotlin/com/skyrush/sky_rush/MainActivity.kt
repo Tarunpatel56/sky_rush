@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
     private val activeStreamIds = ConcurrentHashMap.newKeySet<Int>()
     private val sfxLoaderExecutor = Executors.newSingleThreadExecutor()
+    private var playGamesBridge: PlayGamesBridge? = null
 
     private fun stopAllActiveStreams() {
         val pool = sfxPool ?: return
@@ -148,6 +149,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val gamesBridge = PlayGamesBridge(this).also { playGamesBridge = it }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.skyrush.sky_rush/play_games",
+        ).setMethodCallHandler(gamesBridge)
     }
 
     override fun onPause() {
@@ -161,6 +168,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        playGamesBridge?.dispose()
+        playGamesBridge = null
         stopAllActiveStreams()
         sfxLoaderExecutor.shutdownNow()
         loadedSoundIds.clear()

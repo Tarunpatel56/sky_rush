@@ -11,6 +11,7 @@
 -keep class xyz.luan.audioplayers.** { *; }
 -keep class com.android.billingclient.** { *; }
 -keep class com.google.android.gms.ads.** { *; }
+-keep class com.google.android.gms.games.** { *; }
 
 # Keep Room generated database implementations & constructors (required by WorkManager / AdMob under R8 full mode)
 -keep class * extends androidx.room.RoomDatabase {
